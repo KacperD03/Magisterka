@@ -1,0 +1,29 @@
+# Eksperyment RL: Double DQN na CartPole-v1 (przykładowa konfiguracja z mL-BFGS; podmień --optimizer na adam/ponos/mbcg_dp/scg_adam/prox_dlmlbfgs/multibatch_lbfgs)
+algo: dqn
+env_id: CartPole-v1
+optimizer_name: ml_bfgs
+optimizer_cfg:
+  lr: 0.01
+  beta: 0.99
+  update_freq: 25
+  history_size: 10
+  sigma_l: 0.01
+  sigma_h: 1.5
+  tau_0: 0.99
+  num_blocks: 1
+total_steps: 25000
+learning_starts: 500
+train_freq: 4
+batch_size: 64
+buffer_size: 20000
+gamma: 0.99
+eps_start: 1.0
+eps_end: 0.05
+eps_decay_steps: 10000
+target_update_freq: 250
+double_dqn: true
+use_huber_loss: true
+activation: swish
+hidden_dims: [128, 128]
+reset_opt_on_target_sync: true
+seed: 42

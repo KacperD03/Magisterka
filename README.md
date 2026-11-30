@@ -9,6 +9,7 @@ Repozytorium pracy magisterskiej poświęconej samodzielnej implementacji (w śr
 ```text
 Magisterka/
 ├── README.md                      # Opis projektu, literatury i architektury repozytorium
+├── README2.md                     # Skrócony przewodnik: przegląd kodu, oczekiwane wyniki (hipotezy) i plan rozdziałów
 ├── pyproject.toml                 # Konfiguracja pakietu `stoch_opt` i zależności (PyTorch, Gymnasium, pytest)
 ├── .gitignore                     # Reguły ignorowania danych, checkpointów, logów i plików tymczasowych
 │
@@ -22,8 +23,8 @@ Magisterka/
 │
 ├── src/
 │   └── stoch_opt/                 # Główny pakiet Pythona (własne implementacje w PyTorch)
-│       ├── optimizers/            # Podklasy `torch.optim.Optimizer` (Prox-DLmLBFGS, mL-BFGS, MBCG-DP, SCG, PoNoS/SLS)
-│       ├── line_search/           # Współdzielone mechanizmy SLS (Armijo backtracking, Zhang–Hager PoNoS, krok Polaka/SPS)
+│       ├── optimizers/            # Podklasy `torch.optim.Optimizer` (Prox-DLmLBFGS, mL-BFGS, MBCG-DP, SCG, PoNoS/SLS, MultiBatchLBFGS)
+│       ├── line_search/           # Współdzielone mechanizmy SLS (Armijo backtracking, Zhang–Hager PoNoS, krok Polaka/SPS, Wolfe)
 │       ├── sampling/              # Dynamic Sampling (estymator wariancji S_k) oraz Data Persistency Sampler (50% overlap)
 │       ├── proximal/              # Opcjonalny człon regularyzujący L1: solwer FISTA + zwarta reprezentacja macierzy B_k
 │       ├── models/                # Architektury testowe (regresja logistyczna, MLP Swish/ReLU, CNN, sieci DQN/A2C)
@@ -37,8 +38,8 @@ Magisterka/
 │   ├── supervised/                # Eksperymenty ML i badania ablacyjne (SLS, dynamic sampling, L1, Swish vs ReLU)
 │   └── rl/                        # Eksperymenty DQN / A2C (środowiska klasyczne i Atari)
 │
-├── scripts/                       # Skrypty CLI uruchamiające treningi, ablacje i generowanie wykresów
-├── tests/                         # Testy jednostkowe i sanity checks (funkcje kwadratowe, Rosenbrock, FISTA, L-BFGS)
+├── scripts/                       # Skrypty CLI uruchamiające treningi (`run_supervised.py`, `run_rl.py`)
+├── tests/                         # Testy jednostkowe i sanity checks (funkcje kwadratowe, Rosenbrock, FISTA, L-BFGS, RL)
 ├── notebooks/                     # Notatniki Jupyter do analizy wyników i przygotowania wykresów do pracy
 ├── data/                          # Pobierane zbiory danych (ignorowane przez Git)
 └── results/                       # Logi, metryki, checkpointy i wykresy z przebiegów (ignorowane przez Git)
@@ -54,7 +55,7 @@ Magisterka/
 | :--- | :--- | :--- |
 | `zhang_li_2025_prox_dlsqn.pdf` | Zhang & Li (2025), *J. Sci. Comput.* | **Filar główny (od promotora):** `Prox-DLmLBFGS` — zmodyfikowany `SmLBFGS` + dynamiczne zwiększanie paczki + Armijo SLS + opcjonalny człon proksymalny L1 (FISTA). |
 | `lapucci_pucci_2026_mbcg_dp.pdf` | Lapucci & Pucci (2026), *COAP* (arXiv v4) | **Stochastic Nonlinear CG + SLS:** `MBCG-DP` (`MBCG_FR`) — nieliniowe gradienty sprzężone (FR/PPR/HS) na stałym batchu z 50% nakładką paczek (`data persistency`) i niemonotonicznym Armijo. |
-| `galli_rauhut_schmidt_2023_ponos.pdf` | Galli, Rauhut & Schmidt (2023), *NeurIPS* | **Stochastic Line Search na stałym batchu:** `PoNoS` — niemonotoniczny Armijo SLS (Zhang–Hager) z inicjalizacją Polaka i szybkim resetem backtrackingu (jako przypadek szczególny odtwarza monotoniczny SLS). |
+| `galli_rauhut_schmidt_2023_ponos.pdf` | Galli, Rauhut & Schmidt (2023), *NeurIPS* (pełne arXiv v2 z dodatkami A–E) | **Stochastic Line Search na stałym batchu:** `PoNoS` (oraz `PoNoS_prec`) — niemonotoniczny Armijo SLS (Zhang–Hager) z inicjalizacją Polaka i szybkim resetem backtrackingu (dla `xi=0` odtwarza monotoniczny SLS). |
 | `niu_et_al_2023_ml_bfgs.pdf` | Niu et al. (2023), *TMLR* | **Nowoczesny stałobatchowy L-BFGS:** `mL-BFGS` — blokowo-diagonalny L-BFGS wygładzający krzywiznę przez EMA przy jednym przebiegu `backward` (kontrapunkt dla `SmLBFGS`, dobrze skalujący się do CNN i RL). |
 | `sato_izumi_iiduka_2024_scg.pdf` | Sato, Izumi & Iiduka (2024), *JMLR* | **Lekki SCG dla głębokich CNN i A2C:** `SCGAdam` / `SCGAMSGrad` — skalowany kierunek sprzężony o koszcie 1× `backward`, uzupełniający rodzinę CG w zadaniach on-policy RL. |
 

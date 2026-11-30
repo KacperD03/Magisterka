@@ -1,0 +1,26 @@
+# Reprodukcja sekcji 5.2 artykułu bazowego Zhang & Li (2025): MNIST MLP (784->128->64->10, Swish, L1 = 0.01/N)
+dataset: mnist
+model: mlp
+activation: swish
+hidden_dims: [128, 64]
+loss_name: cross_entropy
+epochs: 50
+batch_size: 64
+l1_lambda: 0.01
+l1_scale_by_n: true
+use_dynamic_sampling: true
+dynamic_eps_kind: hybrid
+dynamic_eps_c: 100.0
+dynamic_eps_kappa: 0.001
+dynamic_eps_decay: 0.999
+dynamic_var_subsample: 64
+optimizer: prox_dlmlbfgs
+optimizer_cfg:
+  alpha_init: 5.0
+  beta: 0.5
+  armijo_t: 0.45
+  history_size: 5
+  curv_c: 0.1
+  use_line_search: true
+  fista_max_iters: 30
+seed: 42

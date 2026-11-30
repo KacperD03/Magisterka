@@ -1,0 +1,18 @@
+# Eksperyment regresji tabelarycznej: California Housing + RegressionMLP (Swish)
+dataset: california_housing
+activation: swish
+hidden_dims: [64, 64]
+loss_name: mse
+epochs: 30
+batch_size: 128
+l1_lambda: 0.0
+optimizer: mbcg_dp
+optimizer_cfg:
+  cg_rule: fr
+  safeguard: clipping
+  gamma: 0.5
+  delta: 0.5
+  xi: 1.0
+  sps_c: 1.0
+  alpha_max: 10.0
+seed: 42

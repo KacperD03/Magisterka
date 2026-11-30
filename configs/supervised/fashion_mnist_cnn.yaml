@@ -1,0 +1,19 @@
+# Klasyfikacja Fashion-MNIST z lekkim CNN bez BatchNorm (porównanie metod stałobatchowych i dynamicznych)
+dataset: fashion_mnist
+model: cnn
+activation: swish
+use_group_norm: true
+base_channels: 32
+loss_name: cross_entropy
+epochs: 25
+batch_size: 128
+l1_lambda: 0.0
+use_dynamic_sampling: false
+optimizer: ponos
+optimizer_cfg:
+  c: 0.5
+  c_p: 0.1
+  delta: 0.5
+  xi: 1.0
+  eta_max: 10.0
+seed: 42
