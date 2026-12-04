@@ -15,6 +15,7 @@ from stoch_opt.tasks.rl.dqn import DQNConfig, DQNTrainer
 def main() -> None:
     parser = argparse.ArgumentParser(description="Uruchamianie eksperymentów Deep RL (DQN / A2C).")
     parser.add_argument("--config", type=str, required=True, help="Ścieżka do pliku YAML.")
+    parser.add_argument("--env-id", type=str, default=None, help="Nadpisz identyfikator środowiska Gymnasium.")
     parser.add_argument("--optimizer", type=str, default=None, help="Nadpisz nazwę optymalizatora.")
     parser.add_argument("--seed", type=int, default=None, help="Nadpisz losowe ziarno.")
     parser.add_argument("--total-steps", type=int, default=None, help="Nadpisz liczbę kroków środowiska.")
@@ -23,7 +24,11 @@ def main() -> None:
     args = parser.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
+    if args.env_id is not None:
+        cfg["env_id"] = args.env_id
     if args.optimizer is not None:
+        if args.optimizer.lower().strip() != str(cfg.get("optimizer_name", "")).lower().strip():
+            cfg["optimizer_cfg"] = {}
         cfg["optimizer_name"] = args.optimizer
     if args.seed is not None:
         cfg["seed"] = args.seed

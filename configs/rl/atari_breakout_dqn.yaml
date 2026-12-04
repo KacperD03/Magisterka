@@ -1,0 +1,21 @@
+# Eksperyment RL (skalowalność GPU / Colab): Double DQN + NatureCNN na Atari ALE/Breakout-v5
+algo: dqn
+env_id: ALE/Breakout-v5
+optimizer_name: adam
+optimizer_cfg:
+  lr: 0.00025
+total_steps: 500000
+learning_starts: 10000
+train_freq: 4
+batch_size: 32
+buffer_size: 100000
+gamma: 0.99
+eps_start: 1.0
+eps_end: 0.02
+eps_decay_steps: 150000
+target_update_freq: 1000
+double_dqn: true
+use_huber_loss: true
+activation: swish
+reset_opt_on_target_sync: true
+seed: 42

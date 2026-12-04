@@ -1,0 +1,22 @@
+# Eksperyment RL: Double DQN na LunarLander-v3
+algo: dqn
+env_id: LunarLander-v3
+optimizer_name: adam
+optimizer_cfg:
+  lr: 0.001
+total_steps: 60000
+learning_starts: 1000
+train_freq: 4
+batch_size: 64
+buffer_size: 50000
+gamma: 0.99
+eps_start: 1.0
+eps_end: 0.05
+eps_decay_steps: 30000
+target_update_freq: 500
+double_dqn: true
+use_huber_loss: true
+activation: swish
+hidden_dims: [128, 128]
+reset_opt_on_target_sync: true
+seed: 42

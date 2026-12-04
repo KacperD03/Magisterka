@@ -84,17 +84,24 @@ class OverlapBatchSampler:
 def collate_subset(
     dataset: Dataset, indices: list[int], device: torch.device | str | None = None
 ) -> tuple[torch.Tensor, torch.Tensor] | None:
-    """Buduje parę tensorów (X, y) dla podanej listy indeksów."""
+    """Buduje parę tensorów (X, y) dla podanej listy indeksów (szybka ścieżka dla TensorDataset / SparseTensorDataset)."""
     if not indices:
         return None
-    xs = []
-    ys = []
-    for idx in indices:
-        x, y = dataset[idx]
-        xs.append(x if isinstance(x, torch.Tensor) else torch.as_tensor(x))
-        ys.append(y if isinstance(y, torch.Tensor) else torch.as_tensor(y))
-    x_t = torch.stack(xs, dim=0)
-    y_t = torch.stack(ys, dim=0)
+    if hasattr(dataset, "get_batch"):
+        x_t, y_t = dataset.get_batch(indices)
+    elif hasattr(dataset, "tensors") and len(dataset.tensors) == 2:
+        idx_t = torch.as_tensor(indices, dtype=torch.long)
+        x_t = dataset.tensors[0][idx_t]
+        y_t = dataset.tensors[1][idx_t]
+    else:
+        xs = []
+        ys = []
+        for idx in indices:
+            x, y = dataset[idx]
+            xs.append(x if isinstance(x, torch.Tensor) else torch.as_tensor(x))
+            ys.append(y if isinstance(y, torch.Tensor) else torch.as_tensor(y))
+        x_t = torch.stack(xs, dim=0)
+        y_t = torch.stack(ys, dim=0)
     if device is not None:
         x_t = x_t.to(device)
         y_t = y_t.to(device)

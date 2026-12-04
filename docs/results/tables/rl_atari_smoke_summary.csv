@@ -1,0 +1,5 @@
+task,optimizer,n_seeds,episodes_mean,episodes_std,ifo_samples_mean,ifo_samples_std,wall_time_s_mean,wall_time_s_std
+dqn_ALE_Pong-v5,adam,1,0.0,0.0,816.0,0.0,5.8355919899986475,0.0
+dqn_ALE_Pong-v5,scg_adam,1,0.0,0.0,816.0,0.0,5.881581098001334,0.0
+dqn_ALE_Pong-v5,ml_bfgs,1,0.0,0.0,816.0,0.0,2.9984663159993943,0.0
+dqn_ALE_Pong-v5,ponos,1,0.0,0.0,816.0,0.0,5.086710151999796,0.0

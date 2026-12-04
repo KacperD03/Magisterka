@@ -89,25 +89,63 @@ def make_loss_fns(
     raise ValueError(f"Nieznana funkcja straty: {loss_name}")
 
 
+def _iter_dataset_batches(
+    dataset: Dataset,
+    batch_size: int,
+    shuffle: bool = False,
+    seed: int = 0,
+):
+    """Szybki zwektoryzowany iterator mini-batchy dla TensorDataset / SparseTensorDataset."""
+    n = len(dataset)
+    if hasattr(dataset, "tensors") and len(dataset.tensors) == 2:
+        x_all, y_all = dataset.tensors
+        if shuffle:
+            gen = torch.Generator()
+            gen.manual_seed(seed)
+            perm = torch.randperm(n, generator=gen)
+            for start in range(0, n, batch_size):
+                idx = perm[start : start + batch_size]
+                yield x_all[idx], y_all[idx]
+        else:
+            for start in range(0, n, batch_size):
+                yield x_all[start : start + batch_size], y_all[start : start + batch_size]
+        return
+
+    if hasattr(dataset, "get_batch"):
+        if shuffle:
+            rng = np.random.default_rng(seed)
+            perm = rng.permutation(n)
+            for start in range(0, n, batch_size):
+                yield dataset.get_batch(perm[start : start + batch_size])
+        else:
+            for start in range(0, n, batch_size):
+                yield dataset.get_batch(np.arange(start, min(start + batch_size, n)))
+        return
+
+    gen = torch.Generator()
+    gen.manual_seed(seed)
+    loader = DataLoader(dataset, batch_size=batch_size, shuffle=shuffle, generator=gen if shuffle else None)
+    yield from loader
+
+
 @torch.no_grad()
 def evaluate_supervised(
     model: nn.Module,
     dataset: Dataset,
     loss_name: LossName,
     l1_lambda: float = 0.0,
-    batch_size: int = 256,
+    batch_size: int = 2048,
     device: torch.device | str = "cpu",
 ) -> dict[str, float]:
     """Wyznacza dokładną stratę (gładką i złożoną z L1) oraz metrykę jakości (accuracy / MSE)."""
     model.eval()
-    loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     loss_mean_fn, _ = make_loss_fns(loss_name)
 
     total_loss = 0.0
     total_correct = 0
     total_n = 0
 
-    for x, y in loader:
+    for x, y in _iter_dataset_batches(dataset, batch_size=batch_size, shuffle=False):
         x = x.to(device)
         y = y.to(device)
         out = model(x)
@@ -322,19 +360,16 @@ class SupervisedTrainer:
         }
 
     def _run_epoch_standard(self, epoch: int) -> dict[str, float]:
-        gen = torch.Generator()
-        gen.manual_seed(self.cfg.seed + epoch)
-        loader = DataLoader(
-            self.train_dataset,
-            batch_size=self.cfg.batch_size,
-            shuffle=True,
-            generator=gen,
-        )
         n_total = len(self.train_dataset)
         uses_closure = isinstance(self.optimizer, (ProxDLmLBFGS, PoNoS, MultiBatchLBFGS))
         steps_lr, steps_bt = [], []
 
-        for x_b, y_b in loader:
+        for x_b, y_b in _iter_dataset_batches(
+            self.train_dataset,
+            batch_size=self.cfg.batch_size,
+            shuffle=True,
+            seed=self.cfg.seed + epoch,
+        ):
             x_b = x_b.to(self.device)
             y_b = y_b.to(self.device)
             bs = x_b.shape[0]

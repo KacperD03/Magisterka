@@ -13,9 +13,10 @@ Magisterka/
 ├── pyproject.toml                 # Konfiguracja pakietu `stoch_opt` i zależności (PyTorch, Gymnasium, pytest)
 ├── .gitignore                     # Reguły ignorowania danych, checkpointów, logów i plików tymczasowych
 │
-├── docs/                          # Dokumentacja projektowa i notatki badawcze
+├── docs/                          # Dokumentacja projektowa, notatki i gotowe wyniki (tabele + wykresy)
 │   ├── Rozmowa_z_promotorem.txt   # Notatka/transkrypcja ze wstępnych ustaleń z promotorem
-│   └── notes/                     # Notatki matematyczne, plan pracy, podsumowania konsultacji
+│   ├── notes/                     # Notatki matematyczne, plan pracy, podsumowania konsultacji
+│   └── results/                   # Gotowe tabele (`tables/*.md,*.csv`) i wykresy akademickie (`figures/*.png,*.pdf`)
 │
 ├── papers/                        # Literatura naukowa (PDF)
 │   ├── core/                      # 5 głównych artykułów będących podstawą implementacji
@@ -30,19 +31,19 @@ Magisterka/
 │       ├── models/                # Architektury testowe (regresja logistyczna, MLP Swish/ReLU, CNN, sieci DQN/A2C)
 │       ├── tasks/
 │       │   ├── supervised/        # Pętle treningowe dla LIBSVM (reprodukcja), regresji, MNIST, Fashion-MNIST, CIFAR-10
-│       │   └── rl/                # Agenci DQN i A2C (Gymnasium: CartPole, MountainCar/LunarLander, gry Atari)
+│       │   └── rl/                # Agenci DQN i A2C + wrappery Atari (`envs.py`: 84×84×4, bufor uint8)
 │       └── utils/                 # Ustawianie seedów, logowanie metryk (epoki / IFO / czas zegarowy), wykresy
 │
 ├── configs/                       # Pliki konfiguracyjne YAML dla powtarzalnych eksperymentów
 │   ├── reproduction/              # Konfiguracje odtwarzające eksperymenty z Zhang & Li (2025)
 │   ├── supervised/                # Eksperymenty ML i badania ablacyjne (SLS, dynamic sampling, L1, Swish vs ReLU)
-│   └── rl/                        # Eksperymenty DQN / A2C (środowiska klasyczne i Atari)
+│   └── rl/                        # Eksperymenty DQN / A2C (CartPole, MountainCar, LunarLander, Atari Pong/Breakout)
 │
-├── scripts/                       # Skrypty CLI uruchamiające treningi (`run_supervised.py`, `run_rl.py`)
-├── tests/                         # Testy jednostkowe i sanity checks (funkcje kwadratowe, Rosenbrock, FISTA, L-BFGS, RL)
-├── notebooks/                     # Notatniki Jupyter do analizy wyników i przygotowania wykresów do pracy
+├── scripts/                       # Skrypty CLI (`run_supervised.py`, `run_rl.py`, `run_benchmark.py`, `plot_results.py`)
+├── tests/                         # 45 testów jednostkowych i sanity checks (`pytest`)
+├── notebooks/                     # Gotowy notatnik GPU pod Google Colab (`run_on_gpu_colab.ipynb`)
 ├── data/                          # Pobierane zbiory danych (ignorowane przez Git)
-└── results/                       # Logi, metryki, checkpointy i wykresy z przebiegów (ignorowane przez Git)
+└── results/                       # Surowe logi per przebieg z `run_benchmark.py` (ignorowane przez Git)
 ```
 
 ---

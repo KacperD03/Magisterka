@@ -57,6 +57,33 @@ Gotowe są także:
 
 ---
 
+## 2b. Zmierzone wyniki eksperymentów z maszyny wirtualnej (CPU) vs hipotezy
+
+> **Środowisko pomiarowe:** Poniższe liczby to **rzeczywiste, zmierzone wyniki** uzyskane na maszynie wirtualnej CPU (2 rdzenie, 7,8 GB RAM, bez GPU) w ramach pakietu `stoch_opt` (`45/45` testów jednostkowych zaliczonych). Wszystkie pełne tabele (`średnia ± odch. std.`) zapisano w `docs/results/tables/`, a 14 gotowych wykresów akademickich (`.png` + wektorowe `.pdf`, osie: epoki/kroki, IFO, czas zegarowy) w `docs/results/figures/`.
+>
+> **Co zostało do uruchomienia na GPU (Google Colab):** ciężkie sieci konwolucyjne (`Fashion-MNIST SmallCNN`, `CIFAR-10 SmallCNN`), pełny 50-epokowy bieg `MNIST 60k` oraz długie treningi Atari (`ALE/Pong-v5` i `ALE/Breakout-v5`, 400 tys. kroków) — wszystko spakowane w gotowym notatniku `notebooks/run_on_gpu_colab.ipynb` z automatycznym wznawianiem na Google Drive.
+
+### Tabela C — Podsumowanie zmierzonych wyników (CPU VM, średnia ± odch. std. z 3 seedów)
+
+| Zestaw (plik tabeli w `docs/results/tables/`) | Konfiguracja CPU | Najlepsza metoda (metryka główna) | Wynik baseline'ów (`SGD` / `Adam` / `RMSProp`) | Kluczowy wniosek (weryfikacja hipotez) |
+| :--- | :--- | :--- | :--- | :--- |
+| **Sanity checks** (`sanity_summary.md`) | Kwadratowa (`cond=50`, `d=20`) + Rosenbrock 2D | `DLmLBFGS`: **`2.58e-12`** (quad) i **`1.48e-12`** (Rosenbrock); `MBCG-DP`: **`4.27e-3`** (Rosenbrock) | `SGD`: `1.36e-2` / `0.102`; `Adam`: `3.27e-2` / `2.629` | **Potwierdzona:** poprawna superliniowa zbieżność metod II rzędu i sprzężonych na zadaniach deterministycznych (`ch4_sanity_checks.png`). |
+| **Regresja: California Housing** (`regression_summary.md`) | `RegressionMLP` (Swish), 20 epok × 3 seedy | **`ArmijoSLS`**: Test MSE = **`0.2548 ± 0.0016`** (best `0.2541`) w `10.35s` | `Adam`: `0.2591 ± 0.0025` (`9.87s`); `SCG-Adam`: `0.2619`; `SGD`: `0.2635` | **Niespodzianka naukowa:** na zaszumionej regresji bez interpolacji (`f* ≈ 0.25 > 0`) monotoniczny `ArmijoSLS` bije `Adama`, natomiast `PoNoS` (`0.2979`, best `0.2593`) i `MBCG-DP` (`0.3548`) oscylują przez założenie `f*=0` kroku Polaka/SPS. `Prox-DLmLBFGS` uzyskał **`15.5%`** rzadkości wag (`0.2715`, `57.0s`). |
+| **LIBSVM: `ijcnn1` & `w8a`** (`libsvm_summary.md`) | Reprodukcja Zhang & Li 5.1 (`bias=False`), 10 epok × 3 seedy | `ijcnn1` logistic: **`Prox-DLmLBFGS`** acc **`92.16%`** (best `92.80%`), **`PoNoS`** najniższy test loss `0.2110` (`3.22s`); `ijcnn1` sigmoid: `Adam` **`93.75%`**, `SCG-Adam` `91.46%`; `w8a` (pułap Bayesa bez biasu ~90.7%): `Adam` `90.64%`, `SCG-Adam` `90.61%`, `mL-BFGS` `90.51%`, `Prox-DLmLBFGS` `90.50%` | `SGD`: `92.08%` (`ijcnn1` log.), `90.50%` (`ijcnn1` sig.), `90.17–90.42%` (`w8a`) | **Częściowo potwierdzona:** `Prox-DLmLBFGS` wygrywa dokładnością na wypukłym `ijcnn1`, ale jest ~8× wolniejszy zegarowo (`25.1s` vs `3.2s` `PoNoS` i `2.7s` `Adam`). Na niezbalansowanym niewypukłym `ijcnn1` (90.5% klasy większościowej) diagonalne skalowanie `Adam`/`SCG-Adam` szybciej ucieka z płaskiego plateau. |
+| **MNIST MLP (Swish)** (`mnist_summary.md`) | Podzbiór 20k × 10 epok × 3 seedy *(pełne 60k × 50 w Colabie)* | **`MBCG-DP`**: acc **`96.97 ± 0.08%`** (train loss `0.0033`, `14.6s`); **`PoNoS`**: **`96.88 ± 0.31%`** (`5.69s`); **`ArmijoSLS`**: **`96.79%`** (najniższy test loss `0.1117`, `5.15s`); `Prox-DLmLBFGS`: `96.64%` (`196.9s`) | `SGD+Mom` (strojony): **`97.11 ± 0.01%`** (`3.67s`); `Adam`/`AdamW`: `96.58%` (`4.4s`); `SCG-Adam`: `96.44%` (`4.75s`) | **Mocno potwierdzona:** wszystkie 4 metody z line search (`MBCG-DP`, `PoNoS`, `ArmijoSLS`, `Prox-DLmLBFGS`) **pokonały `Adama` bez ręcznego strojenia `lr`**! `PoNoS` i `ArmijoSLS` kosztowały zaledwie `1.2–1.3×` czasu `Adama`, podczas gdy pełny `Prox-DLmLBFGS` (FISTA + `vmap`) kosztował `~44×` czasu `Adama`. |
+| **Ablacje MNIST** (`mnist_ablations_summary.md`) | Podzbiór 10k × 8 epok (LR: `{1e-3..5.0}`, `Swish` vs `ReLU`, `L1`: `{0, 1e-5, 1e-4}`) | (a) LR: **`MBCG-DP` (`95.1–95.5%`)**, **`PoNoS` (`93.0–95.2%`)**, **`DLmLBFGS` (`87.8–94.1%`)** stabilne aż do `5.0`; (b) `Swish` vs `ReLU`: `DLmLBFGS` **`+2.23 pp`**, `mL-BFGS` **`+1.59 pp`** na `Swish`; (c) `L1=1e-4`: rzadkość wag wzrosła **33×** (`0.26% → 8.47%`) przy spadku acc o zaledwie `0.13 pp` (`94.42% → 94.29%`) | `Adam` załamuje się do **`10.3%`** już od `lr=0.1`; `SGD` wybucha do **`NaN`** od `lr=1.0` | **100% potwierdzona (flagowe wykresy do Rozdziału 5):** idealne potwierdzenie przewagi SLS nad `Adam`/`SGD` pod kątem odporności na `lr`, wpływu gładkości `Swish` na metody quasi-Newtona oraz skuteczności operatora proksymalnego FISTA (`ch5_ablation_*.png`). |
+| **RL: CartPole-v1 (DQN)** (`rl_cartpole_dqn_summary.md`) | Double DQN, 15k kroków × 3 seedy | **`ArmijoSLS`**: last **`325.2 ± 30.5`**, best MA-10 **`391.5 ± 29.7`** (`12.2s`); **`DLmLBFGS`**: **`240.5 ± 7.2`** (best `300.7`); **`SCG-Adam`**: **`234.2 ± 25.6`** (best `274.5`); **`PoNoS`**: best **`326.1 ± 69.4`** | `RMSProp`: `215.1` (best `264.3`); `Adam`: `182.9` (best `253.8`, `11.2s`) | **Zaskakująco dobry wynik SLS/L-BFGS w off-policy DQN:** z zamrażaniem celów TD i resetem krzywizny `ArmijoSLS`, `DLmLBFGS` i `SCG-Adam` wyraźnie pobiły `Adama` i `RMSProp`! `MultiBatch L-BFGS` miał wysoką wariancję między seedami (`139.4 ± 115.1`). |
+| **RL: CartPole-v1 (A2C)** (`rl_cartpole_a2c_summary.md`) | On-policy A2C (GAE), 15k kroków × 3 seedy | **`RMSProp`**: best MA-10 **`145.1 ± 12.1`**; **`Adam`**: **`108.8 ± 6.6`**; **`SCG-Adam`**: **`106.2 ± 4.1`** | Metody SLS / L-BFGS (`PoNoS`, `SLS`, `mL-BFGS`, `DLmLBFGS`): utknęły w okolicach `25–63` pkt | **Kluczowy kontrast DQN vs A2C:** w on-policy A2C (wysoka wariancja gradientu polityki i nieograniczona z dołu strata aktora) metody SLS/L-BFGS nie potrafią dobrać kroku na krótkim 20-krokowym rolloucie — wygrywają wyłącznie lekkie metody diagonalne (`RMSProp`, `Adam`, `SCG-Adam`), co bezpośrednio motywuje TRPO / region zaufania KL. |
+| **RL: MountainCar-v0 (DQN)** (`rl_mountaincar_summary.md`) | Double DQN + energy shaping, 20k kroków × 3 seedy | **`MBCG-DP`**: best MA-10 **`-183.4 ± 14.4`** (szczyty **`-175.0`**); `Adam`: `-188.2 ± 2.4`; `SCG-Adam`: `-192.8 ± 7.1` | Pozostałe metody (`RMSProp`, `PoNoS`, `mL-BFGS`, `DLmLBFGS`): `~ -200` (brak ucieczki w 20k krokach) | W zadaniu z rzadką nagrodą `MBCG-DP` z 50% nakładką paczek i `Adam`/`SCG-Adam` jako jedyne przekroczyły próg wspinaczki w krótkim budżecie CPU. |
+| **RL: LunarLander-v3 (DQN)** (`rl_lunarlander_summary.md`) | Double DQN (Box2D), 25k kroków × 3 seedy | **`MBCG-DP`**: last **`-78.8 ± 11.5`**, best MA-10 **`+0.3 ± 26.8`** (szczyt `+29.1`, `28.7s`); **`SCG-Adam`**: last **`-88.9`**, best **`-28.1`** (szczyt **`+34.4`**, `21.7s`); `DLmLBFGS`: best `-38.5`; `PoNoS`: best `-50.7` | `Adam`: `-98.0` (best `-66.1`, `20.5s`); `RMSProp`: `-107.5` (best `-61.7`); `mL-BFGS`: degradacja (`-274.9`) | **Świetny wynik dla pracy:** w trudniejszym środowisku Box2D `MBCG-DP` (#1) oraz lekki `SCG-Adam` (#2) jako jedyne osiągnęły dodatnie szczyty MA-10 w budżecie 25k kroków, wyprzedzając `Adama` i `RMSProp`. |
+| **RL: Atari Pong (smoke)** (`rl_atari_smoke_summary.md`) | `ALE/Pong-v5` + `NatureCNN` (`84×84×4`), 400 kroków CPU | Poprawna weryfikacja pipeline'u dla `Adam`, `SCG-Adam`, `mL-BFGS`, `PoNoS` (`3.0–5.9s` / przebieg) | — | Pełny trening `400k` kroków przygotowany w `notebooks/run_on_gpu_colab.ipynb` (komórki 5 i 6). |
+
+### Gdzie leżą gotowe pliki wyników w repozytorium?
+* **Tabele (`Markdown` + `CSV`):** `docs/results/tables/` (10 zestawów: `sanity`, `regression`, `libsvm`, `mnist`, `mnist_ablations`, `rl_cartpole_dqn`, `rl_cartpole_a2c`, `rl_mountaincar`, `rl_lunarlander`, `rl_atari_smoke`).
+* **Wykresy (`PNG` 220 DPI + wektorowe `PDF` do LaTeX/Worda):** `docs/results/figures/` (14 wykresów: `ch4_sanity_checks`, 4× `ch5_libsvm_*`, `ch5_regression_housing`, `ch5_mnist_mlp`, 3× `ch5_ablation_*`, 4× `ch5_rl_*`).
+
+---
+
 ## 3. Plan pracy magisterskiej (typowy układ, krótko i prosto)
 
 Poniżej masz gotowy szkic 6-rozdziałowej pracy magisterskiej (typowo ok. 60–80 stron) z dokładnym przypisaniem **gdzie używamy którego artykułu** i **gdzie trafiają które wyniki**.
@@ -87,51 +114,37 @@ Poniżej masz gotowy szkic 6-rozdziałowej pracy magisterskiej (typowo ok. 60–
 
 ### Rozdział 4. Projekt i implementacja biblioteki optymalizatorów w PyTorch *(~10–12 stron)*
 * **Co tu jest:**
-  * 4.1. Architektura pakietu `stoch_opt` (wspólny interfejs `torch.optim.Optimizer`, moduły `line_search`, `sampling`, `proximal`, fabryka eksperymentów YAML).
-  * 4.2. Kluczowe wyzwania inżynieryjne i ich rozwiązania: wektoryzacja per-sample gradients przez `torch.func.vmap`, bezpieczny krok FISTA przez metodę potęgową dla $\lambda_{\max}(B_k)$, dwa pół-batchowe `backward` w `MBCG-DP`, rezygnacja z `BatchNorm` na rzecz `GroupNorm`, integracja z DQN i A2C.
+  * 4.1. Architektura pakietu `stoch_opt` (wspólny interfejs `torch.optim.Optimizer`, moduły `line_search`, `sampling`, `proximal`, fabryka eksperymentów YAML i runner `scripts/run_benchmark.py`).
+  * 4.2. Kluczowe wyzwania inżynieryjne i ich rozwiązania: wektoryzacja per-sample gradients przez `torch.func.vmap`, bezpieczny krok FISTA przez metodę potęgową dla $\lambda_{\max}(B_k)$, dwa pół-batchowe `backward` w `MBCG-DP`, rezygnacja z `BatchNorm` na rzecz `GroupNorm`, bufor `uint8` i wrappery Atari `84×84×4` dla DQN/A2C.
   * 4.3. **Weryfikacja poprawności implementacji (Sanity Checks):**
-    * **Wyniki z `tests/`:** wykresy zbieżności na funkcji kwadratowej i Rosenbrocka, test zgodności zwartej macierzy `B_k` z jawną macierzą `O(1e-9)` oraz spełnienie warunków KKT przez FISTA.
+    * **Gotowe wyniki:** `docs/results/figures/ch4_sanity_checks.pdf` + `docs/results/tables/sanity_summary.md` + `45/45` testów w `tests/` (zgodność `B_k` z dokładnością `O(1e-9)`, warunki KKT w FISTA).
 
 ### Rozdział 5. Badania eksperymentalne i analiza wyników *(~20–25 stron — najważniejszy rozdział pracy!)*
-* **5.1. Metodologia badań:** opis sprzętu (CPU/GPU), powtórzenia (min. 3–5 seedów, średnia ± odchylenie standardowe), dobór hiperparametrów i **3 osie porównawcze** (epoki/kroki, IFO, czas zegarowy).
+* **5.1. Metodologia badań:** opis sprzętu (CPU VM + Google Colab GPU T4), powtórzenia (3 seedy, `średnia ± odch. std.`), dobór hiperparametrów i **3 osie porównawcze** (epoki/kroki, IFO, czas zegarowy).
 * **5.2. Reprodukcja artykułu bazowego (`zhang_li_2025`):**
-  * **Wyniki:** wykresy straty i dokładności na LIBSVM (`w8a`, `ijcnn1`, `rcv1.binary`) + wykres wzrostu `N_k / N` + MNIST MLP (Swish + L1) — potwierdzenie zgodności Twojego kodu z artykułem promotora.
-* **5.3. Ewaluacja w uczeniu nadzorowanym (ML):**
-  * **Wyniki:** tabele i krzywe uczenia dla regresji (`California Housing`), `MNIST` i `Fashion-MNIST` (`SmallCNN`, opcjonalnie `CIFAR-10`) — wszystkie 6 rodzin vs `SGD+Momentum`, `Adam`, `AdamW`.
-  * **Ablacje (duży plus na obronie!):** (1) wrażliwość na `lr` / `alpha_init`, (2) `Prox-DLmLBFGS` z L1 vs gładki `DLmLBFGS` (rzadkość wag i narzut czasu), (3) gładkie `Swish` vs niegładkie `ReLU`, (4) monotoniczny `SLS` vs niemonotoniczny `PoNoS`.
+  * **Gotowe wyniki CPU:** `docs/results/figures/ch5_libsvm_*.pdf` (`ijcnn1`, `w8a` — wypukła + niewypukła) + `ch5_mnist_mlp.pdf` (+ pełny bieg 60k × 50 epok w Colabie).
+* **5.3. Ewaluacja w uczeniu nadzorowanym (ML) i ablacje:**
+  * **Gotowe wyniki CPU:** `ch5_regression_housing.pdf` (California Housing), `ch5_ablation_lr_sensitivity.pdf`, `ch5_ablation_swish_vs_relu.pdf`, `ch5_ablation_l1_prox.pdf`.
+  * **Do uzupełnienia z Colaba GPU:** `Fashion-MNIST SmallCNN` (`ch5_fashion_mnist_cnn.pdf`) oraz opcjonalnie `CIFAR-10 SmallCNN` (`ch5_cifar10_cnn.pdf`).
 * **5.4. Ewaluacja w uczeniu ze wzmacnianiem — środowiska klasyczne (Gymnasium):**
-  * **Wyniki:** krzywe zwrotu epizodu (vs kroki środowiska, IFO i czas) dla **DQN** (`CartPole-v1`, `MountainCar-v0`, `LunarLander-v3`) oraz **A2C** (`CartPole-v1`, `LunarLander-v3`) + ablacja: wpływ resetu historii L-BFGS przy synchronizacji target network.
+  * **Gotowe wyniki CPU:** `ch5_rl_cartpole_dqn.pdf`, `ch5_rl_cartpole_a2c.pdf`, `ch5_rl_mountaincar_dqn.pdf`, `ch5_rl_lunarlander_dqn.pdf` (wyraźny kontrast off-policy DQN vs on-policy A2C).
 * **5.5. Test skalowalności w Deep RL — gry Atari:**
-  * **Wyniki:** `ALE/Pong-v5` (i opcjonalnie `ALE/Breakout-v5`) na `NatureCNN` dla czołówki metod (np. `Adam`, `RMSProp`, `SCG-Adam`, `mL-BFGS`, `PoNoS`, `MultiBatchLBFGS` / `DLmLBFGS`).
-* **5.6. Dyskusja zbiorcza:** zestawienie „kiedy zaawansowane metody wygrywają z Adamem/SGD, a kiedy przegrywają” + praktyczne rekomendacje.
+  * **Do uzupełnienia z Colaba GPU:** `ALE/Pong-v5` i opcjonalnie `ALE/Breakout-v5` na `NatureCNN` (gotowe komórki 5–6 w `notebooks/run_on_gpu_colab.ipynb`).
+* **5.6. Dyskusja zbiorcza:** zestawienie „kiedy zaawansowane metody wygrywają z Adamem/SGD, a kiedy przegrywają” + praktyczne rekomendacje (wykorzystujące wnioski z Tabeli C + wyniki GPU).
 
 ### Rozdział 6. Podsumowanie i wnioski *(~3–4 strony)*
 * **Co tu jest:** Zwięzłe odpowiedzi na pytania badawcze z Rozdziału 1, podsumowanie wkładu pracy (własna, przetestowana biblioteka PyTorch + przekrojowa ewaluacja ML i RL), ograniczenia (budżet GPU, brak BatchNorm w wariantach z `vmap`) i pomysły na dalsze badania.
 
 ---
 
-## 4. Jak to teraz zaplanować krok po kroku (prosta checklista)
+## 4. Aktualny status i co jeszcze zostało do zrobienia (checklista)
 
-1. **Krok 1 — Odpal testy lokalnie (5 min):**
-   ```bash
-   python -m venv .venv && source .venv/bin/activate
-   pip install -e ".[dev,rl]"
-   pytest -v
-   ```
-2. **Krok 2 — Zrób reprodukcję artykułu promotora (Tydzień 1–2):**
-   Pobierz pliki `w8a`, `ijcnn1` do `data/libsvm/` i uruchom:
-   ```bash
-   python scripts/run_supervised.py --config configs/reproduction/libsvm_zhang_li.yaml
-   python scripts/run_supervised.py --config configs/reproduction/mnist_zhang_li.yaml
-   ```
-   Pokaż pierwsze wykresy promotorowi — dostaniesz potwierdzenie, że kod działa wzorcowo.
-3. **Krok 3 — Puść eksperymenty ML i ablacje na 3–5 seedach (Tydzień 3–5):**
-   Użyj `scripts/run_supervised.py` na `configs/supervised/regression_housing.yaml` i `configs/supervised/fashion_mnist_cnn.yaml`, podmieniając `--optimizer` (`sgd`, `adam`, `adamw`, `prox_dlmlbfgs`, `dlmlbfgs`, `ponos`, `sls`, `mbcg_dp`, `ml_bfgs`, `scg_adam`) oraz `--seed 0,1,2`.
-4. **Krok 4 — Puść eksperymenty RL: najpierw klasyczne, potem Atari na GPU (Tydzień 6–9):**
-   ```bash
-   python scripts/run_rl.py --config configs/rl/cartpole_dqn.yaml --optimizer ml_bfgs --seed 0
-   python scripts/run_rl.py --config configs/rl/cartpole_a2c.yaml --optimizer scg_adam --seed 0
-   ```
-   Po `CartPole` przejdź na `LunarLander-v3` / `MountainCar-v0`, a na koniec (na GPU / Colab / klastrze) na `ALE/Pong-v5` i `ALE/Breakout-v5`.
-5. **Krok 5 — Wygeneruj wykresy w `notebooks/` i napisz rozdziały 2→4→5→3→1→6 (Tydzień 10–14):**
-   Wszystkie logi z `scripts/` zapisują się automatycznie do `results/` jako `.csv` i `.json` z kolumnami `epoch`/`env_steps`, `ifo_samples` i `wall_time_s`, więc łatwo wygenerujesz spójne wykresy do całej pracy.
+- [x] **Krok 1 — Implementacja i testy jednostkowe:** wszystkie 6 rodzin optymalizatorów, wrappery RL/Atari, wektorowy loader LIBSVM/MNIST i `45/45` testów `pytest` + `0` błędów `ruff`.
+- [x] **Krok 2 — Eksperymenty CPU wykonane i zwizualizowane:** `sanity`, `regression`, `libsvm` (`ijcnn1` + `w8a`), `mnist` (20k × 10 epok), `mnist_ablations` (LR / Swish vs ReLU / L1 FISTA), `rl_cartpole` (DQN + A2C), `rl_mountaincar`, `rl_lunarlander`, `rl_atari_smoke` — gotowe tabele i wykresy w `docs/results/`.
+- [ ] **Krok 3 — Uruchomienie eksperymentów GPU w Google Colab:** otwórz `notebooks/run_on_gpu_colab.ipynb` w Google Colab (Runtime → **T4 GPU**), włącz Google Drive i wykonaj kolejno komórki:
+  1. **Fashion-MNIST `SmallCNN`** (~15–25 min) — najważniejszy brakujący eksperyment ML (skalowalność CNN),
+  2. **CIFAR-10 `SmallCNN`** (~25–40 min, opcjonalnie) oraz **pełny MNIST 60k × 50 epok** (~15–25 min, opcjonalnie),
+  3. **Atari `ALE/Pong-v5`** (i opcjonalnie `ALE/Breakout-v5`, ~1,5–2,5 godz. na 3 seedy — można puszczać po 1 seedzie dzięki auto-resume!),
+  4. **Komórka 7** automatycznie wygeneruje brakujące wykresy `.png`/`.pdf` i paczkę `.zip` do dorzucenia do `docs/results/`.
+- [ ] **Krok 4 — Pisanie pracy (kolejność: Rozdziały 2 → 4 → 5 → 3 → 1 → 6):** gotowe wektorowe pliki `.pdf` z `docs/results/figures/` możesz wstawiać bezpośrednio do LaTeX-a (`\includegraphics`), a `.png` do Worda.
+

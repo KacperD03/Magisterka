@@ -1,0 +1,23 @@
+# Eksperyment RL: Double DQN na MountainCar-v0 (z łagodnym reward shapingiem energii mechanicznej)
+algo: dqn
+env_id: MountainCar-v0
+optimizer_name: adam
+optimizer_cfg:
+  lr: 0.001
+total_steps: 40000
+learning_starts: 1000
+train_freq: 4
+batch_size: 64
+buffer_size: 30000
+gamma: 0.99
+eps_start: 1.0
+eps_end: 0.05
+eps_decay_steps: 20000
+target_update_freq: 300
+double_dqn: true
+use_huber_loss: true
+activation: swish
+hidden_dims: [128, 128]
+reset_opt_on_target_sync: true
+mountaincar_shaping: true
+seed: 42

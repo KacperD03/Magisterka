@@ -81,6 +81,8 @@ def main() -> None:
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     if args.optimizer is not None:
+        if args.optimizer.lower().strip() != str(cfg.get("optimizer", "")).lower().strip():
+            cfg["optimizer_cfg"] = {}
         cfg["optimizer"] = args.optimizer
     if args.seed is not None:
         cfg["seed"] = args.seed

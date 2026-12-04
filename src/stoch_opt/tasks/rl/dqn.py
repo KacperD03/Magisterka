@@ -34,6 +34,7 @@ from stoch_opt.optimizers.ponos import PoNoS
 from stoch_opt.optimizers.prox_dlsqn import ProxDLmLBFGS
 from stoch_opt.sampling.dynamic_sampling import DynamicBatchController, EpsilonSchedule
 from stoch_opt.sampling.overlap_sampler import OverlapReplayBuffer, TransitionBatch
+from stoch_opt.tasks.rl.envs import make_env
 from stoch_opt.utils.metrics import MetricsLogger
 from stoch_opt.utils.seed import set_seed
 
@@ -84,7 +85,7 @@ class DQNTrainer:
         self.device = torch.device(config.device)
         set_seed(config.seed)
 
-        self.env = gym.make(config.env_id)
+        self.env = make_env(config.env_id)
         obs_space = self.env.observation_space
         act_space = self.env.action_space
         assert isinstance(act_space, gym.spaces.Discrete), "DQN wymaga dyskretnej przestrzeni akcji."
@@ -114,7 +115,10 @@ class DQNTrainer:
         )
         buf_cap = config.batch_size if config.rafati_streaming_buffer else config.buffer_size
         self.buffer = OverlapReplayBuffer(
-            capacity=buf_cap, state_shape=obs_shape, seed=config.seed
+            capacity=buf_cap,
+            state_shape=obs_shape,
+            state_dtype=np.uint8 if self.is_image else np.float32,
+            seed=config.seed,
         )
 
         self.dynamic_ctrl: DynamicBatchController | None = None
@@ -138,10 +142,9 @@ class DQNTrainer:
         self._updates = 0
 
     def _preprocess_obs(self, obs: np.ndarray) -> np.ndarray:
-        arr = np.asarray(obs, dtype=np.float32)
-        if not self.is_image:
-            return arr.reshape(-1)
-        return arr
+        if self.is_image:
+            return np.asarray(obs, dtype=np.uint8)
+        return np.asarray(obs, dtype=np.float32).reshape(-1)
 
     def _epsilon(self, step: int) -> float:
         frac = min(1.0, step / max(self.cfg.eps_decay_steps, 1))

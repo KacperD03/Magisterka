@@ -243,7 +243,7 @@ class ArmijoSLS(PoNoS):
         reset_option: int = 2,
         preconditioned: bool = False,
         beta2: float = 0.999,
-        max_backtracks: int = 25,
+        max_backtracks: int = 60,
         min_step_size: float = 1e-10,
         eps: float = 1e-8,
     ) -> None:

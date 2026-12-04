@@ -89,3 +89,34 @@ def test_overlap_replay_buffer_modes() -> None:
     buf.reset_overlap()
     ov_a, cur_a = buf.pop_all_as_overlap()
     assert ov_a is None and len(cur_a) == 20 and len(buf) == 0
+
+
+def test_sparse_tensor_dataset_and_collate_subset() -> None:
+    import scipy.sparse as sp
+
+    from stoch_opt.sampling.overlap_sampler import collate_subset
+    from stoch_opt.tasks.supervised.datasets import SparseTensorDataset
+
+    dense = np.eye(10, dtype=np.float32)
+    y = np.array([1.0 if i % 2 == 0 else -1.0 for i in range(10)], dtype=np.float32)
+    ds = SparseTensorDataset(sp.csr_matrix(dense), y)
+    assert len(ds) == 10
+    x0, y0 = ds[0]
+    assert x0.shape == (10,) and float(y0.item()) == 1.0
+    batch = collate_subset(ds, [1, 3, 5])
+    assert batch is not None
+    xb, yb = batch
+    assert xb.shape == (3, 10) and yb.shape == (3,)
+    assert torch.allclose(xb, torch.from_numpy(dense[[1, 3, 5]]))
+
+
+def test_make_env_classic_and_atari_wrapper() -> None:
+    from stoch_opt.tasks.rl.envs import is_atari_env, make_env
+
+    assert not is_atari_env("CartPole-v1")
+    assert is_atari_env("ALE/Pong-v5")
+    env = make_env("CartPole-v1")
+    obs, _ = env.reset(seed=0)
+    assert obs.shape == (4,)
+    env.close()
+

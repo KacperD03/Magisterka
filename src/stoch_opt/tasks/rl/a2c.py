@@ -26,6 +26,7 @@ from stoch_opt.optimizers.mbcg_dp import MBCGDP
 from stoch_opt.optimizers.multibatch_lbfgs import MultiBatchLBFGS
 from stoch_opt.optimizers.ponos import PoNoS
 from stoch_opt.optimizers.prox_dlsqn import ProxDLmLBFGS
+from stoch_opt.tasks.rl.envs import make_env
 from stoch_opt.utils.metrics import MetricsLogger
 from stoch_opt.utils.seed import set_seed
 
@@ -57,7 +58,7 @@ class A2CTrainer:
         self.device = torch.device(config.device)
         set_seed(config.seed)
 
-        self.env = gym.make(config.env_id)
+        self.env = make_env(config.env_id)
         obs_space = self.env.observation_space
         act_space = self.env.action_space
         assert isinstance(act_space, gym.spaces.Discrete), "A2C wymaga dyskretnej przestrzeni akcji."
