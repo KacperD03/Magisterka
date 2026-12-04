@@ -90,7 +90,7 @@ def collate_subset(
     if hasattr(dataset, "get_batch"):
         x_t, y_t = dataset.get_batch(indices)
     elif hasattr(dataset, "tensors") and len(dataset.tensors) == 2:
-        idx_t = torch.as_tensor(indices, dtype=torch.long)
+        idx_t = torch.as_tensor(indices, dtype=torch.long, device=dataset.tensors[0].device)
         x_t = dataset.tensors[0][idx_t]
         y_t = dataset.tensors[1][idx_t]
     else:

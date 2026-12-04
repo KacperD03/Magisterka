@@ -422,17 +422,17 @@ def _run_supervised_grid(
     return rows
 
 
-def _mnist_as_tensor_datasets(subset_size: int | None = None) -> tuple[torch.utils.data.TensorDataset, torch.utils.data.TensorDataset]:
-    """Konwertuje MNIST raz w RAM do TensorDataset (5x szybciej niż PIL transform w każdej epoce)."""
-    tr_raw, te_raw, _, _ = load_vision_dataset("mnist", data_dir="data", download=True)
-    x_tr = (tr_raw.data.float() / 255.0 - 0.1307) / 0.3081
-    y_tr = tr_raw.targets.long()
-    if subset_size is not None and subset_size < len(y_tr):
-        x_tr = x_tr[:subset_size]
-        y_tr = y_tr[:subset_size]
-    x_te = (te_raw.data.float() / 255.0 - 0.1307) / 0.3081
-    y_te = te_raw.targets.long()
-    return torch.utils.data.TensorDataset(x_tr, y_tr), torch.utils.data.TensorDataset(x_te, y_te)
+def _mnist_as_tensor_datasets(
+    subset_size: int | None = None, device: str | None = None
+) -> tuple[torch.utils.data.TensorDataset, torch.utils.data.TensorDataset]:
+    """Ładuje MNIST jako znormalizowany TensorDataset (na GPU od razu w VRAM -> 0 kopii CPU->GPU)."""
+    tr_ds, te_ds, _, _ = load_vision_dataset("mnist", data_dir="data", download=True, as_tensor=True, device=device)
+    assert isinstance(tr_ds, torch.utils.data.TensorDataset)
+    assert isinstance(te_ds, torch.utils.data.TensorDataset)
+    if subset_size is not None and subset_size < len(tr_ds):
+        x_tr, y_tr = tr_ds.tensors
+        tr_ds = torch.utils.data.TensorDataset(x_tr[:subset_size], y_tr[:subset_size])
+    return tr_ds, te_ds
 
 
 def run_libsvm_suite(out_dir: Path, seeds: list[int], epochs: int, device: str) -> None:
@@ -500,8 +500,15 @@ def run_regression_suite(out_dir: Path, seeds: list[int], epochs: int, device: s
     _save_summary_table(rows, out_dir, group_cols=["task", "optimizer"])
 
 
-def run_mnist_suite(out_dir: Path, seeds: list[int], epochs: int, device: str, subset_size: int | None = None) -> None:
-    tr_ds, te_full = _mnist_as_tensor_datasets(subset_size=subset_size)
+def run_mnist_suite(
+    out_dir: Path,
+    seeds: list[int],
+    epochs: int,
+    device: str,
+    subset_size: int | None = None,
+    skip_existing: bool = True,
+) -> None:
+    tr_ds, te_full = _mnist_as_tensor_datasets(subset_size=subset_size, device=device)
 
     optimizers = ["sgd", "adam", "adamw", "prox_dlmlbfgs", "dlmlbfgs", "ponos", "sls", "mbcg_dp", "ml_bfgs", "scg_adam"]
     l1_lam = 0.01 / len(tr_ds)
@@ -528,13 +535,21 @@ def run_mnist_suite(out_dir: Path, seeds: list[int], epochs: int, device: str, s
         dynamic_eps_kind="hybrid",
         dynamic_var_subsample=32,
         tag="mnist_mlp_swish",
+        skip_existing=skip_existing,
     )
     _save_summary_table(rows, out_dir, group_cols=["task", "optimizer"])
 
 
-def run_mnist_ablations_suite(out_dir: Path, seeds: list[int], epochs: int, device: str, subset_size: int | None = 12000) -> None:
+def run_mnist_ablations_suite(
+    out_dir: Path,
+    seeds: list[int],
+    epochs: int,
+    device: str,
+    subset_size: int | None = 12000,
+    skip_existing: bool = True,
+) -> None:
     """Ablacje na MNIST MLP: (1) wrażliwość na lr, (2) Swish vs ReLU, (3) L1 FISTA vs smooth."""
-    tr_ds, te_full = _mnist_as_tensor_datasets(subset_size=subset_size)
+    tr_ds, te_full = _mnist_as_tensor_datasets(subset_size=subset_size, device=device)
     rows: list[dict[str, Any]] = []
 
     # 1. Wrażliwość na początkowy learning rate / alpha_init
@@ -564,6 +579,7 @@ def run_mnist_ablations_suite(out_dir: Path, seeds: list[int], epochs: int, devi
                 device=device,
                 preset_overrides=ov,
                 tag=f"lr_{lr_val}",
+                skip_existing=skip_existing,
             )
             for item in r:
                 item["ablation"] = "lr_sensitivity"
@@ -586,6 +602,7 @@ def run_mnist_ablations_suite(out_dir: Path, seeds: list[int], epochs: int, devi
             device=device,
             preset_overrides={"ml_bfgs": {"lr": 0.01, "sigma_l": 0.1, "momentum": 0.5, "max_step_norm": 10.0}},
             tag=f"act_{act}",
+            skip_existing=skip_existing,
         )
         for item in r:
             item["ablation"] = "swish_vs_relu"
@@ -610,6 +627,7 @@ def run_mnist_ablations_suite(out_dir: Path, seeds: list[int], epochs: int, devi
             preset_overrides={"prox_dlmlbfgs": {"fista_max_iters": 15}},
             dynamic_var_subsample=32,
             tag=f"l1_{lam}",
+            skip_existing=skip_existing,
         )
         for item in r:
             item["ablation"] = "l1_prox"
@@ -620,9 +638,16 @@ def run_mnist_ablations_suite(out_dir: Path, seeds: list[int], epochs: int, devi
 
 
 def run_vision_cnn_suite(
-    dataset_name: str, out_dir: Path, seeds: list[int], epochs: int, device: str
+    dataset_name: str,
+    out_dir: Path,
+    seeds: list[int],
+    epochs: int,
+    device: str,
+    skip_existing: bool = True,
 ) -> None:
-    tr_ds, te_ds, in_ch, n_cls = load_vision_dataset(dataset_name, data_dir="data", download=True)
+    tr_ds, te_ds, in_ch, n_cls = load_vision_dataset(
+        dataset_name, data_dir="data", download=True, as_tensor=True, device=device
+    )
     optimizers = ["sgd", "adam", "adamw", "ponos", "sls", "mbcg_dp", "ml_bfgs", "scg_adam", "dlmlbfgs"]
     overrides = {
         "sgd": {"lr": 0.05, "momentum": 0.9},
@@ -647,6 +672,7 @@ def run_vision_cnn_suite(
         device=device,
         preset_overrides=overrides,
         tag=f"{dataset_name}_cnn",
+        skip_existing=skip_existing,
     )
     _save_summary_table(rows, out_dir, group_cols=["task", "optimizer"])
 
@@ -780,10 +806,16 @@ def main() -> None:
     parser.add_argument("--subset-size", type=int, default=None)
     parser.add_argument("--device", type=str, default=None)
     parser.add_argument("--out", type=str, default="results")
+    parser.add_argument(
+        "--overwrite",
+        action="store_true",
+        help="Przelicz od nowa nawet jeśli istnieją zapisane pliki CSV (domyślnie auto-resume).",
+    )
     args = parser.parse_args()
 
     device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
     out_dir = Path(args.out) / args.suite
+    skip_existing = not args.overwrite
 
     if args.suite == "sanity":
         run_sanity_suite(out_dir)
@@ -798,6 +830,7 @@ def main() -> None:
             epochs=args.epochs or 15,
             device=device,
             subset_size=args.subset_size,
+            skip_existing=skip_existing,
         )
     elif args.suite == "mnist_ablations":
         run_mnist_ablations_suite(
@@ -806,11 +839,26 @@ def main() -> None:
             epochs=args.epochs or 10,
             device=device,
             subset_size=args.subset_size if args.subset_size is not None else 12000,
+            skip_existing=skip_existing,
         )
     elif args.suite == "fashion_cnn":
-        run_vision_cnn_suite("fashion_mnist", out_dir, seeds=args.seeds, epochs=args.epochs or 20, device=device)
+        run_vision_cnn_suite(
+            "fashion_mnist",
+            out_dir,
+            seeds=args.seeds,
+            epochs=args.epochs or 20,
+            device=device,
+            skip_existing=skip_existing,
+        )
     elif args.suite == "cifar10_cnn":
-        run_vision_cnn_suite("cifar10", out_dir, seeds=args.seeds, epochs=args.epochs or 25, device=device)
+        run_vision_cnn_suite(
+            "cifar10",
+            out_dir,
+            seeds=args.seeds,
+            epochs=args.epochs or 25,
+            device=device,
+            skip_existing=skip_existing,
+        )
     elif args.suite == "rl_cartpole":
         steps = args.total_steps or 20_000
         rows_dqn = _run_rl_grid(
@@ -822,6 +870,7 @@ def main() -> None:
             out_dir=out_dir / "dqn",
             device=device,
             extra_cfg={"eps_decay_steps": int(steps * 0.45), "target_update_freq": 200},
+            skip_existing=skip_existing,
         )
         _save_summary_table(rows_dqn, out_dir / "dqn", group_cols=["task", "optimizer"])
 
@@ -833,6 +882,7 @@ def main() -> None:
             total_steps=steps,
             out_dir=out_dir / "a2c",
             device=device,
+            skip_existing=skip_existing,
         )
         _save_summary_table(rows_a2c, out_dir / "a2c", group_cols=["task", "optimizer"])
     elif args.suite == "rl_mountaincar":
@@ -850,6 +900,7 @@ def main() -> None:
                 "eps_decay_steps": int(steps * 0.5),
                 "target_update_freq": 250,
             },
+            skip_existing=skip_existing,
         )
         _save_summary_table(rows, out_dir, group_cols=["task", "optimizer"])
     elif args.suite == "rl_lunarlander":
@@ -863,6 +914,7 @@ def main() -> None:
             out_dir=out_dir,
             device=device,
             extra_cfg={"eps_decay_steps": int(steps * 0.5), "target_update_freq": 400},
+            skip_existing=skip_existing,
         )
         _save_summary_table(rows, out_dir, group_cols=["task", "optimizer"])
     elif args.suite == "rl_atari_smoke":
@@ -875,6 +927,7 @@ def main() -> None:
             out_dir=out_dir,
             device=device,
             extra_cfg={"learning_starts": 200, "batch_size": 16, "buffer_size": 1000, "target_update_freq": 50},
+            skip_existing=skip_existing,
         )
         _save_summary_table(rows, out_dir, group_cols=["task", "optimizer"])
     elif args.suite in ("rl_atari", "rl_atari_breakout"):
@@ -895,6 +948,7 @@ def main() -> None:
                 "eps_decay_steps": int(steps * 0.35),
                 "target_update_freq": 1000,
             },
+            skip_existing=skip_existing,
         )
         _save_summary_table(rows, out_dir, group_cols=["task", "optimizer"])
 

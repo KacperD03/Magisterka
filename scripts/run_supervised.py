@@ -46,7 +46,9 @@ def build_task_and_model(cfg: dict[str, Any]):
         )
         loss_name = cfg.get("loss_name", "mse")
     elif ds_name in ("mnist", "fashion_mnist", "cifar10"):
-        tr, te, in_ch, n_cls = load_vision_dataset(ds_name, data_dir=data_dir)
+        tr, te, in_ch, n_cls = load_vision_dataset(
+            ds_name, data_dir=data_dir, as_tensor=True, device=cfg.get("device")
+        )
         if model_name in ("mlp", "auto") and ds_name == "mnist":
             model = MNISTSwishMLP(
                 input_dim=784,

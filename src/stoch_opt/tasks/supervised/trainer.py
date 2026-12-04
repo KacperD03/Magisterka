@@ -102,7 +102,7 @@ def _iter_dataset_batches(
         if shuffle:
             gen = torch.Generator()
             gen.manual_seed(seed)
-            perm = torch.randperm(n, generator=gen)
+            perm = torch.randperm(n, generator=gen).to(x_all.device)
             for start in range(0, n, batch_size):
                 idx = perm[start : start + batch_size]
                 yield x_all[idx], y_all[idx]
