@@ -1,0 +1,196 @@
+\chapter{Podstawy teoretyczne optymalizacji stochastycznej i uczenia ze wzmacnianiem}
+\label{ch:podstawy}
+
+Rozdział przedstawia fundament matematyczny niezbędny do analizy zaawansowanych metod optymalizacji badanych w niniejszej pracy. W pierwszej kolejności sformułowano problem minimalizacji ryzyka empirycznego oraz jego uogólnienie na zadania złożone z członem proksymalnym. Następnie omówiono klasyczne algorytmy pierwszego rzędu stanowiące punkt odniesienia, a także deterministyczne metody quasi-Newtonowskie, gradientów sprzężonych oraz przeszukiwania w kierunku wraz z przyczynami ich zawodności w obecności szumu mini-paczek. Ostatnia sekcja rozdziału charakteryzuje specyfikę problemów optymalizacyjnych pojawiających się w głębokim uczeniu ze wzmacnianiem.
+
+\section{Minimalizacja ryzyka empirycznego i problemy złożone}
+\label{sec:erm_kompozyt}
+
+W większości zadań uczenia nadzorowanego celem procesu uczenia jest znalezienie wektora parametrów modelu $x \in \R^d$, który minimalizuje oczekiwaną stratę na nieznanym rozkładzie danych $P(\xi)$:
+\begin{equation}
+  \min_{x \in \R^d} f(x) := \E_{\xi \sim P}\!\left[F(x, \xi)\right].
+  \label{eq:expected_risk}
+\end{equation}
+Ponieważ rozkład $P$ nie jest jawnie dostępny, w praktyce zastępuje się zadanie~\eqref{eq:expected_risk} minimalizacją ryzyka empirycznego (ang.\ \emph{Empirical Risk Minimization}, ERM) określoną na skończonym zbiorze treningowym złożonym z $N$ obserwacji $\{(a_i, b_i)\}_{i=1}^N$ \cite{bottou2018optimization}:
+\begin{equation}
+  \min_{x \in \R^d} f(x) := \frac{1}{N} \sum_{i=1}^{N} f_i(x),
+  \label{eq:erm}
+\end{equation}
+gdzie $f_i(x) = F(x, \xi_i)$ oznacza funkcję straty wyznaczoną dla $i$-tego przykładu (np.\ entropię krzyżową w klasyfikacji wieloklasowej, stratę logistyczną lub sigmoidalną w klasyfikacji binarnej albo błąd średniokwadratowy w regresji).
+
+W wielu zastosowaniach uczenia maszynowego — m.in.\ w celu wymuszenia rzadkości reprezentacji wag, selekcji cech lub ograniczenia przeuczenia modelu — do gładkiej części empirycznej $f(x)$ dodaje się wypukły, lecz potencjalnie nieróżniczkowalny człon regularyzujący $h: \R^d \to \R \cup \{+\infty\}$. Prowadzi to do problemu optymalizacji złożonej (\emph{composite optimization}) rozważanego w pracy bazowej \cite{zhang2025proxdlsqn}:
+\begin{equation}
+  \min_{x \in \R^d} \psi(x) := f(x) + h(x) = \frac{1}{N} \sum_{i=1}^{N} f_i(x) + h(x).
+  \label{eq:composite}
+\end{equation}
+Szczególnie istotnym przypadkiem jest regularyzacja normą $\ell_1$, tj.\ $h(x) = \lambda \norm{x}_1$ dla $\lambda > 0$. Funkcja $\norm{x}_1$ nie jest różniczkowalna w punktach, w których którakolwiek współrzędna $x^{(j)} = 0$, w związku z czym klasyczny gradient $\nabla \psi(x)$ nie istnieje. Obsługę tego typu składników realizuje się za pomocą operatora proksymalnego zdefiniowanego względem symetrycznej, dodatnio określonej macierzy skalującej $B \succ 0$:
+\begin{equation}
+  \prox_{h}^{B}(u) := \argmin_{z \in \R^d} \left\{ h(z) + \frac{1}{2} (z - u)^\top B (z - u) \right\}.
+  \label{eq:scaled_prox}
+\end{equation}
+W szczególnym przypadku euklidesowym ($B = \eta^{-1} I$) dla $h(z) = \lambda \norm{z}_1$ operator~\eqref{eq:scaled_prox} sprowadza się do jawnego, współrzędnościowego operatora miękkiego progowania (\emph{soft-thresholding}) \cite{beck2009fista}:
+\begin{equation}
+  \left[\prox_{\eta \lambda \norm{\cdot}_1}(u)\right]^{(j)} = \sign\!\left(u^{(j)}\right) \max\!\left(\left|u^{(j)}\right| - \eta \lambda, \, 0\right).
+  \label{eq:soft_threshold}
+\end{equation}
+Natomiast gdy macierz $B$ nie jest diagonalna — jak ma to miejsce w proksymalnych metodach quasi-Newtonowskich, gdzie $B = B_k$ aproksymuje macierz Hessego — wyznaczenie $\prox_{h}^{B_k}$ nie posiada rozwiązania w postaci zamkniętej i wymaga rozwiązania pomocniczego, silnie wypukłego podproblemu metodą iteracyjną, np.\ FISTA \cite{beck2009fista,zhang2025proxdlsqn}.
+
+W analizie teoretycznej zbieżności algorytmów kluczową rolę odgrywają następujące własności regularności funkcji celu \cite{nocedal2006numerical,vaswani2019painless,galli2023ponos}:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{$L$-gładkość (lipschitzowskość gradientu):} funkcja różniczkowalna $f$ jest $L$-gładka, jeśli dla wszystkich $x, y \in \R^d$ zachodzi $\norm{\nabla f(x) - \nabla f(y)}_2 \le L \norm{x - y}_2$, co implikuje kwadratowe oszacowanie górne $f(y) \le f(x) + \nabla f(x)^\top(y - x) + \frac{L}{2}\norm{y - x}_2^2$.
+  \item \textbf{Silna wypukłość ($\mu$-silna wypukłość):} istnieje $\mu > 0$ takie, że $f(y) \ge f(x) + \nabla f(x)^\top(y - x) + \frac{\mu}{2}\norm{y - x}_2^2$. Stosunek $\kappa = L / \mu \ge 1$ nazywany jest wskaźnikiem uwarunkowania zadania.
+  \item \textbf{Warunek Polaka--Łojasiewicza (PL):} relaksacja silnej wypukłości dopuszczająca funkcje niewypukłe, wymagająca spełnienia nierówności $\norm{\nabla f(x)}_2^2 \ge 2\mu (f(x) - f^\star)$ dla pewnego $\mu > 0$, gdzie $f^\star = \inf_x f(x)$.
+  \item \textbf{Warunek interpolacji i warunek silnego wzrostu (SGC):} w nowoczesnych, nadparametryzowanych sieciach neuronowych często przyjmuje się założenie interpolacji: każdy globalny minimalizator $x^\star \in \argmin_x f(x)$ minimalizuje jednocześnie każdą składową $f_i$, czyli $\nabla f_i(x^\star) = 0$ dla $i=1,\dots,N$ \cite{vaswani2019painless}. Silniejszą wersją tego założenia jest warunek silnego wzrostu (\emph{Strong Growth Condition}, SGC) ze stałą $\rho \ge 1$:
+  \begin{equation}
+    \E_i\!\left[\norm{\nabla f_i(x)}_2^2\right] \le \rho \norm{\nabla f(x)}_2^2 \qquad \forall\, x \in \R^d.
+    \label{eq:sgc}
+  \end{equation}
+  Jak wykazano w pracach \cite{vaswani2019painless,galli2023ponos}, spełnienie warunku interpolacji pozwala metodom stochastycznym z przeszukiwaniem w kierunku osiągać tempa zbieżności identyczne z metodami deterministycznymi, mimo użycia stałego rozmiaru mini-paczki. Warto jednak podkreślić, że w zadaniach z nieusuwalnym szumem etykiet (jak regresja tabelaryczna) lub w uczeniu ze wzmacnianiem założenie interpolacji jest naruszone, co ma bezpośrednie konsekwencje empiryczne analizowane w Rozdziale~\ref{ch:eksperymenty}.
+\end{itemize}
+
+\section{Klasyczne metody pierwszego rzędu i ich ograniczenia}
+\label{sec:pierwszy_rzad}
+
+Gdy liczba przykładów $N$ oraz wymiar parametrów $d$ są duże, wyznaczenie pełnego gradientu $\nabla f(x_k) = \frac{1}{N}\sum_{i=1}^N \nabla f_i(x_k)$ w każdej iteracji staje się nieopłacalne. Wywodzący się z metody aproksymacji stochastycznej Robbinsa i Monro \cite{robbins1951stochastic} stochastyczny spadek gradientu (SGD) zastępuje pełny gradient nieobciążonym estymatorem obliczonym na losowej mini-paczce $\mathcal{B}_k \subset \{1, \dots, N\}$ o liczności $b = |\mathcal{B}_k|$:
+\begin{equation}
+  g_k = \frac{1}{b} \sum_{i \in \mathcal{B}_k} \nabla f_i(x_k), \qquad x_{k+1} = x_k - \alpha_k g_k.
+  \label{eq:sgd}
+\end{equation}
+W celu przyspieszenia zbieżności w wąskich dolinach funkcji celu i częściowego wygładzenia losowych fluktuacji gradientu powszechnie stosuje się klasyczny pęd Polaka (\texttt{SGD+Momentum}) \cite{polyak1964momentum}:
+\begin{equation}
+  v_{k+1} = \mu_m v_k + g_k, \qquad x_{k+1} = x_k - \alpha_k v_{k+1},
+  \label{eq:sgd_momentum}
+\end{equation}
+gdzie typowo $\mu_m = 0{,}9$. Mimo że koszt pojedynczego kroku wynosi $\mathcal{O}(bd)$, schemat~\eqref{eq:sgd_momentum} stosuje jednorodny skalarny krok $\alpha_k$ dla wszystkich współrzędnych i jest bardzo czuły na nieoptymalny dobór wartości początkowej $\alpha_0$.
+
+Odpowiedzią na zróżnicowanie skali gradientów między warstwami głębokich sieci są adaptacyjne metody diagonalne. Algorytm \texttt{RMSProp} \cite{tieleman2012rmsprop} skaluje każdą współrzędną przez odwrotność pierwiastka z wykładniczej średniej kroczącej kwadratów gradientów $v_k = \beta_2 v_{k-1} + (1 - \beta_2) g_k \odot g_k$. Algorytm \texttt{Adam} \cite{kingma2015adam} łączy to skalowanie z wykładniczym pędem pierwszego rzędu oraz korekcją obciążenia estymatorów początkowych:
+\begin{align}
+  m_k &= \beta_1 m_{k-1} + (1 - \beta_1) g_k, & \hat{m}_k &= \frac{m_k}{1 - \beta_1^k}, \label{eq:adam_m}\\
+  v_k &= \beta_2 v_{k-1} + (1 - \beta_2) (g_k \odot g_k), & \hat{v}_k &= \frac{v_k}{1 - \beta_2^k}, \label{eq:adam_v}\\
+  x_{k+1} &= x_k - \alpha \frac{\hat{m}_k}{\sqrt{\hat{v}_k} + \epsilon}. \label{eq:adam_step}
+\end{align}
+W dalszych pracach wykazano, że klasyczny \texttt{Adam} może nie zbiegać nawet na prostych zadaniach wypukłych z powodu niemonotoniczności czynnika skalującego $\hat{v}_k$, co skorygowano w wariancie \texttt{AMSGrad} przez wprowadzenie monotonicznego maksimum $\tilde{v}_k = \max(\tilde{v}_{k-1}, \hat{v}_k)$ \cite{reddi2018amsgrad}. Z kolei \texttt{AdamW} \cite{loshchilov2019adamw} rozdziela regularyzację zaniku wag (\emph{weight decay}) od adaptacyjnego skalowania gradientu, poprawiając zdolność generalizacji w sieciach neuronowych.
+
+Pomimo ogromnego sukcesu praktycznego, wszystkie opisane metody pierwszego rzędu współdzielą fundamentalne ograniczenia:
+\begin{enumerate}[leftmargin=0.8cm]
+  \item \textbf{Wyłącznie diagonalne przybliżenie krzywizny:} metody takie jak \texttt{Adam} czy \texttt{RMSProp} ignorują korelacje pozadiagonalne między parametrami (wyrazy mieszane macierzy Hessego $\frac{\partial^2 f}{\partial x^{(i)} \partial x^{(j)}}$), co ogranicza szybkość zbieżności w zadaniach silnie skorelowanych i źle uwarunkowanych \cite{bottou2018optimization,niu2023mlbfgs}.
+  \item \textbf{Brak automatycznej weryfikacji postępu:} długość kroku $\alpha_k$ jest zadawana z góry (lub przez sztywny harmonogram), bez sprawdzania, czy proponowany punkt $x_{k+1}$ faktycznie obniża wartość funkcji celu. Jak potwierdzają wyniki ablacji w Rozdziale~\ref{ch:eksperymenty}, przekroczenie progu stabilności $\alpha$ prowadzi w \texttt{Adam} i \texttt{SGD} do załamania procesu uczenia lub rozbieżności do wartości nieoznaczonych (\texttt{NaN}).
+\end{enumerate}
+
+\section{Deterministyczne metody wyższego rzędu i kierunkowe oraz bariery ich stochastycznej adaptacji}
+\label{sec:det_vs_stoch}
+
+\subsection{Metoda quasi-Newtonowska L-BFGS}
+\label{subsec:det_lbfgs}
+
+Klasyczna metoda Newtona buduje w punkcie $x_k$ lokalny model kwadratowy funkcji celu i wyznacza kierunek $d_k = -[\nabla^2 f(x_k)]^{-1} \nabla f(x_k)$, zapewniając kwadratową zbieżność lokalną. Dla współczesnych sieci neuronowych o wymiarze $d \in [10^5, 10^8]$ zarówno jawne skonstruowanie macierzy Hessego o pamięci $\mathcal{O}(d^2)$, jak i jej odwrócenie kosztem $\mathcal{O}(d^3)$ są całkowicie niewykonalne.
+
+Metody quasi-Newtonowskie obchodzą tę barierę, budując przybliżenie odwrotności hesjanu $H_k \approx [\nabla^2 f(x_k)]^{-1}$ wyłącznie na podstawie par różnic parametrów i gradientów:
+\begin{equation}
+  s_k = x_{k+1} - x_k, \qquad y_k = \nabla f(x_{k+1}) - \nabla f(x_k),
+  \label{eq:secant_pairs}
+\end{equation}
+tak aby spełnione było równanie siecznej $H_{k+1} y_k = s_k$. Najważniejsza z nich — aktualizacja BFGS — zadana jest wzorem rangi drugiej \cite{nocedal2006numerical}:
+\begin{equation}
+  H_{k+1} = V_k^\top H_k V_k + \rho_k s_k s_k^\top, \qquad V_k = I - \rho_k y_k s_k^\top, \qquad \rho_k = \frac{1}{s_k^\top y_k}.
+  \label{eq:bfgs_update}
+\end{equation}
+Kluczową własnością wzoru~\eqref{eq:bfgs_update} jest zachowanie symetrii i dodatniej określoności ($H_{k+1} \succ 0$) pod warunkiem dodatniej krzywizny $s_k^\top y_k > 0$. Ponieważ pełna macierz $H_k$ nadal wymagałaby $\mathcal{O}(d^2)$ pamięci, wariant z ograniczoną pamięcią \texttt{L-BFGS} (Liu i Nocedal \cite{liu1989lbfgs}) przechowuje jedynie $m$ ostatnich par $\{(s_i, y_i)\}_{i=k-m}^{k-1}$ (zwykle $m \in [5, 20]$) i wyznacza iloczyn $H_k g_k$ w czasie $\mathcal{O}(md)$ oraz pamięci $\mathcal{O}(md)$ za pomocą dwupętlowej rekurencji, rozpoczynając od diagonalnego skalowania bazowego $H_k^{(0)} = \gamma_k I$, gdzie $\gamma_k = \frac{s_{k-1}^\top y_{k-1}}{y_{k-1}^\top y_{k-1}}$. Dodatkowo Byrd, Nocedal i Schnabel \cite{byrd1994representations} wykazali, że odpowiadającą macierz przybliżenia hesjanu $B_k = H_k^{-1}$ można zapisać w postaci zwartej (wykorzystanej w pracy w podproblemie proksymalnym FISTA):
+\begin{equation}
+  B_k = \gamma_k^{-1} I - W_k M_k^{-1} W_k^\top,
+  \label{eq:bns_compact}
+\end{equation}
+gdzie $W_k \in \R^{d \times 2m}$ oraz mała macierz blokowa $M_k \in \R^{2m \times 2m}$ pozwalają obliczać iloczyn $B_k v$ w czasie $\mathcal{O}(md + m^3)$ bez materializacji macierzy $d \times d$.
+
+\subsection{Nieliniowe metody gradientów sprzężonych (CG)}
+\label{subsec:det_cg}
+
+Metoda gradientów sprzężonych, wprowadzona przez Hestenesa i Stiefela dla liniowych układów symetrycznych dodatnio określonych \cite{hestenes1952cg} i uogólniona na funkcje nieliniowe przez Fletchera i Reevesa \cite{fletcher1964cg} oraz Polaka i Ribière'a \cite{polak1969cg}, zajmuje miejsce pośrednie między metodami pierwszego rzędu a metodami quasi-Newtonowskimi. Wymaga pamięci jedynie $\mathcal{O}(d)$ (bez bufora $m$ par), wyznaczając kierunek poszukiwania jako liniową kombinację bieżącego antygradientu i poprzedniego kierunku:
+\begin{equation}
+  d_0 = -\nabla f(x_0), \qquad d_k = -\nabla f(x_k) + \beta_k d_{k-1}.
+  \label{eq:nlcg}
+\end{equation}
+Trzy klasyczne reguły wyznaczania współczynnika sprzężenia $\beta_k$ (przy oznaczeniu $g_k = \nabla f(x_k)$ oraz $y_{k-1} = g_k - g_{k-1}$) mają postać \cite{nocedal2006numerical,lapucci2026mbcgdp}:
+\begin{equation}
+  \beta_k^{\text{FR}} = \frac{\norm{g_k}_2^2}{\norm{g_{k-1}}_2^2}, \qquad
+  \beta_k^{\text{PPR}} = \frac{g_k^\top y_{k-1}}{\norm{g_{k-1}}_2^2}, \qquad
+  \beta_k^{\text{HS}} = \frac{g_k^\top y_{k-1}}{d_{k-1}^\top y_{k-1}}.
+  \label{eq:cg_betas}
+\end{equation}
+Reguła Fletchera--Reevesa ($\beta_k^{\text{FR}}$) gwarantuje nieujemność i silniejsze własności globalnej zbieżności, natomiast reguły PPR i HS posiadają naturalny mechanizm samoczynnego restartu (gdy $g_k \approx g_{k-1}$, współczynnik $\beta_k \to 0$), lecz w przypadku nieliniowym mogą wymagać ucięcia do zera ($\max(\beta_k, 0)$) lub dodatkowej kontroli, czy $d_k^\top g_k < 0$.
+
+\subsection{Przeszukiwanie w kierunku: warunki Armijo i Wolfe'a}
+\label{subsec:det_ls}
+
+W optymalizacji deterministycznej długość kroku $\alpha_k > 0$ wzdłuż kierunku spadkowego $d_k$ ($g_k^\top d_k < 0$) wyznacza się dynamicznie procedurą nawrotową (\emph{backtracking line search}). Podstawowym kryterium akceptacji jest warunek dostatecznego spadku Armijo \cite{armijo1966minimization}:
+\begin{equation}
+  f(x_k + \alpha_k d_k) \le f(x_k) + c_1 \alpha_k \nabla f(x_k)^\top d_k, \qquad c_1 \in (0, 1).
+  \label{eq:armijo_det}
+\end{equation}
+Aby dodatkowo wykluczyć zbyt krótkie kroki i zagwarantować warunek krzywizny $s_k^\top y_k > 0$ w algorytmie BFGS, stosuje się warunki Wolfe'a \cite{wolfe1969convergence}, dokładające do~\eqref{eq:armijo_det} nierówność krzywizny:
+\begin{equation}
+  \nabla f(x_k + \alpha_k d_k)^\top d_k \ge c_2 \nabla f(x_k)^\top d_k, \qquad 0 < c_1 < c_2 < 1.
+  \label{eq:wolfe_curv}
+\end{equation}
+Ponieważ ścisłe wymuszanie monotonicznego spadku~\eqref{eq:armijo_det} w każdej iteracji bywa zbyt konserwatywne na wąskich, zakrzywionych dolinach, Zhang i Hager \cite{zhang2004nonmonotone} wprowadzili niemonotoniczny warunek Armijo, w którym bieżącą wartość $f(x_k)$ po prawej stronie zastępuje się wykładniczo ważoną średnią historycznych strat $C_k$:
+\begin{equation}
+  Q_{k+1} = \xi Q_k + 1, \qquad C_k = \max\!\left(\frac{\xi Q_k C_{k-1} + f(x_k)}{Q_{k+1}}, \, f(x_k)\right), \qquad \xi \in [0, 1].
+  \label{eq:zh_ref}
+\end{equation}
+Dla $\xi = 0$ odzyskuje się klasyczny warunek monotoniczny ($C_k = f(x_k)$), natomiast dla $\xi \in (0, 1]$ dopuszcza się lokalne wahania wartości straty przy zachowaniu globalnej zbieżności.
+
+\subsection{Dlaczego przeniesienie do reżimu stochastycznego jest trudne?}
+\label{subsec:bariery_stoch}
+
+Bezpośrednie podstawienie stochastycznych estymatorów mini-batchowych $f_{\mathcal{B}_k}(x)$ oraz $g_{\mathcal{B}_k}(x)$ do powyższych procedur zawodzi z czterech powiązanych przyczyn \cite{bottou2018optimization,byrd2016sqn,zhang2025proxdlsqn}:
+\begin{enumerate}[leftmargin=0.8cm]
+  \item \textbf{Niespójność różnic gradientów w L-BFGS i CG:} jeżeli różnicę $y_k = \nabla f_{\mathcal{B}_{k+1}}(x_{k+1}) - \nabla f_{\mathcal{B}_k}(x_k)$ obliczy się na dwóch niezależnych mini-paczkach $\mathcal{B}_{k+1} \neq \mathcal{B}_k$, wówczas wariancja szumu próbkowania dominuje nad faktyczną zmianą krzywizny (szczególnie gdy krok $s_k$ jest mały). Prowadzi to do naruszenia $s_k^\top y_k > 0$ i generowania losowych, niestabilnych kierunków poszukiwania.
+  \item \textbf{Niewypukłość głębokich sieci:} nawet przy spójnej paczce $\mathcal{B}_k$ w funkcjach niewypukłych iloczyn $s_k^\top y_k$ może być ujemny lub bliski zeru. Konieczne są mechanizmy gwarantujące równomierne ograniczenie spektrum $\underline{\lambda} I \preceq B_k \preceq \bar{\lambda} I$: modyfikacja wektora $y_k$ (Li--Fukushima \cite{li2001modifiedbfgs}), adaptacyjne tłumienie \cite{niu2023mlbfgs} lub ostrożne pomijanie par \cite{rafati2019dqnlbfgs}.
+  \item \textbf{Błędy decyzyjne w przeszukiwaniu w kierunku:} szum losowy wartości $f_{\mathcal{B}_k}$ sprawia, że krok spełniający warunek Armijo na bieżącej mini-paczce może w rzeczywistości zwiększać prawdziwą funkcję celu $f(x)$, z kolei nadmiernie rygorystyczny backtracking monotoniczny prowadzi do zbędnego skracania kroku i dodatkowych przebiegów w przód.
+  \item \textbf{Narzut obliczeniowy:} klasyczne metody spójnych paczek wymagają drugiego przebiegu \texttt{backward} na tej samej paczce w punkcie $x_{k+1}$ (dwukrotny wzrost kosztu IFO), a techniki dynamicznego zwiększania rozmiaru paczki mogą znacząco wydłużać czas iteracji na dużych architekturach.
+\end{enumerate}
+
+\section{Specyfika optymalizacji w głębokim uczeniu ze wzmacnianiem}
+\label{sec:specyfika_rl}
+
+W uczeniu ze wzmacnianiem (ang.\ \emph{Reinforcement Learning}, RL) agent wchodzi w sekwencyjną interakcję ze środowiskiem modelowanym jako decyzyjny proces Markowa (MDP) $(\mathcal{S}, \mathcal{A}, P, R, \gamma)$ \cite{sutton2018rl}. W kroku $t$ agent obserwuje stan $s_t \in \mathcal{S}$, wybiera akcję $a_t \in \mathcal{A}$ zgodnie z polityką $\pi_\theta(a \mid s)$, otrzymuje nagrodę skalarną $r_t$ i przechodzi do stanu $s_{t+1}$. Celem jest maksymalizacja oczekiwanej zdyskontowanej sumy nagród $J(\theta) = \E_{\pi_\theta}\!\left[\sum_{t=0}^{\infty} \gamma^t r_t\right]$. W niniejszej pracy rozważane są dwie reprezentatywne rodziny algorytmów Deep RL, różniące się fundamentalnie strukturą generowanego problemu optymalizacyjnego.
+
+\subsection{Głębokie Q-uczenie (DQN i Double DQN -- paradygmat off-policy)}
+\label{subsec:rl_dqn}
+
+Algorytm Deep Q-Network (DQN) \cite{mnih2015dqn} aproksymuje optymalną funkcję wartości akcji $Q^\star(s, a)$ za pomocą sieci neuronowej $Q_\theta(s, a)$. Przejścia $(s, a, r, s', d_{\text{term}})$ gromadzone są w buforze powtórek (\emph{experience replay buffer}) $\mathcal{D}$, z którego losuje się mini-paczki w celu minimalizacji błędu różnic czasowych (TD). Aby wyeliminować systematyczne przeszacowywanie wartości Q przez operator $\max$, w niniejszej pracy zastosowano wariant Double DQN \cite{vanhasselt2016ddqn}, który rozdziela wybór akcji (sieć bieżąca $\theta$) od jej wyceny (zamrożona sieć docelowa $\theta^-$):
+\begin{equation}
+  y_j^{\text{DDQN}} = r_j + \gamma (1 - d_j) \, Q_{\theta^-}\!\left(s'_j, \, \arg\max_{a'} Q_\theta(s'_j, a')\right).
+  \label{eq:ddqn_target}
+\end{equation}
+Funkcja celu minimalizowana w pojedynczej iteracji optymalizatora jest gładką stratą Hubera (lub MSE) względem zamrożonego wektora celów $y_j^{\text{DDQN}}$:
+\begin{equation}
+  \mathcal{L}_{\text{DQN}}(\theta; \mathcal{B}_k) = \frac{1}{|\mathcal{B}_k|} \sum_{j \in \mathcal{B}_k} \ell_{\text{Huber}}\!\left(Q_\theta(s_j, a_j) - y_j^{\text{DDQN}}\right).
+  \label{eq:dqn_loss}
+\end{equation}
+Z perspektywy optymalizacji kluczowe są trzy cechy zadania~\eqref{eq:dqn_loss}: (i) funkcja straty jest \textbf{nieujemna} ($\mathcal{L}_{\text{DQN}} \ge 0$), co formalnie dopuszcza stosowanie kroku Polaka z $f^\star = 0$; (ii) pomiędzy synchronizacjami sieci docelowej $\theta^- \leftarrow \theta$ problem przypomina lokalnie regresję nadzorowaną na powoli dryfującym buforze $\mathcal{D}$; (iii) w momencie synchronizacji $\theta^-$ funkcja celu ulega skokowej zmianie, co unieważnia dotychczasową historię krzywizny zgromadzoną przez metody L-BFGS i CG.
+
+\subsection{Advantage Actor-Critic (A2C -- paradygmat on-policy)}
+\label{subsec:rl_a2c}
+
+W rodzinie metod aktor--krytyk (\emph{Actor-Critic}) \cite{mnih2016a3c} sieć neuronowa estymuje jednocześnie rozkład polityki $\pi_\theta(a \mid s)$ (aktor) oraz funkcję wartości stanu $V_\theta(s)$ (krytyk). W wariancie synchronicznym A2C zbiera się krótki, bieżący fragment trajektorii (\emph{rollout}) o długości $T_{\text{roll}}$ kroków wygenerowany aktualną polityką, po czym wyznacza się uogólnioną estymację przewagi GAE (\emph{Generalized Advantage Estimation}) \cite{schulman2016gae}:
+\begin{equation}
+  \delta_t = r_t + \gamma (1 - d_t) V_\theta(s_{t+1}) - V_\theta(s_t), \qquad
+  \hat{A}_t = \sum_{l=0}^{T_{\text{roll}}-1-t} (\gamma \lambda_{\text{GAE}})^l \delta_{t+l}.
+  \label{eq:gae}
+\end{equation}
+Parametry aktualizowane są przez minimalizację złożonej funkcji zastępczej obejmującej człon polityki, człon wartości oraz premię entropijną wspierającą eksplorację:
+\begin{equation}
+  \mathcal{L}_{\text{A2C}}(\theta) = -\frac{1}{T_{\text{roll}}} \sum_{t=1}^{T_{\text{roll}}} \hat{A}_t \log \pi_\theta(a_t \mid s_t)
+  + c_v \frac{1}{T_{\text{roll}}} \sum_{t=1}^{T_{\text{roll}}} \left(V_\theta(s_t) - \hat{R}_t\right)^2
+  - c_e \frac{1}{T_{\text{roll}}} \sum_{t=1}^{T_{\text{roll}}} \mathcal{H}\!\left(\pi_\theta(\cdot \mid s_t)\right),
+  \label{eq:a2c_loss}
+\end{equation}
+gdzie $\hat{R}_t = \hat{A}_t + V_\theta(s_t)$ oznacza cel zwrotu.
+
+Z punktu widzenia optymalizacji stochastycznej zadanie~\eqref{eq:a2c_loss} jest zasadniczo trudniejsze niż DQN i klasyczne ERM:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{Brak nieujemności i brak dolnego kresu $f^\star = 0$:} człon aktora oraz ujemna entropia mogą przyjmować dowolne wartości ujemne, a minimalizacja samej straty~\eqref{eq:a2c_loss} bez ograniczenia wielkości zmiany polityki prowadzi do jej katastrofalnego załamania (\emph{policy collapse}).
+  \item \textbf{Krótki, jednorazowy rollout i wysoka wariancja:} każda aktualizacja odbywa się na zaledwie kilkudziesięciu skorelowanych próbkach, które po kroku są odrzucane. Zastosowanie euklidesowego przeszukiwania w kierunku Armijo na tak małej próbce grozi albo nadmiernym dopasowaniem do pojedynczego rolloutu, albo redukcją kroku do zera.
+  \item \textbf{Kontekst metod drugiego rzędu i kontroli funkcjonalnej w RL:} to właśnie opisane trudności stały u podstaw algorytmu \texttt{TRPO} (Schulman i in.\ \cite{schulman2015trpo}), który zastępuje klasyczny krok euklidesowy problemem maksymalizacji funkcji zastępczej z ograniczeniem średniej dywergencji Kullbacka--Leiblera $\bar{D}_{\text{KL}}(\pi_{\theta_{\text{old}}} \parallel \pi_\theta) \le \delta$, rozwiązywanym metodą gradientów sprzężonych z iloczynami macierzy Fishera i wykładniczym backtrackingiem. Najnowszy kierunek badawczy — \emph{Intentional Updates} (Sharifnassab i in.\ \cite{sharifnassab2026intentional}) — pokazuje z kolei, że w w pełni strumieniowym RL (paczka rozmiaru 1) alternatywą dla kosztownych pętli backtrackingu jest bezpośredni dobór kroku w jednostkach wyjściowych (zamierzona redukcja błędu TD lub lokalna zmiana $\Delta \log \pi_t$ przybliżająca dywergencję KL). Zjawiska te stanowią istotny punkt odniesienia przy interpretacji wyraźnego kontrastu między DQN a A2C zaobserwowanego w Rozdziale~\ref{ch:eksperymenty}.
+\end{itemize}

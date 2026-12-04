@@ -1,0 +1,140 @@
+\chapter{Projekt i implementacja biblioteki optymalizatorów w PyTorch}
+\label{ch:implementacja}
+
+Wszystkie metody optymalizacji analizowane w Rozdziale~\ref{ch:metody} zostały samodzielnie zaprojektowane i zaimplementowane od podstaw w języku Python (wersja 3.12) z wykorzystaniem biblioteki PyTorch~\cite{paszke2019pytorch} oraz środowiska Gymnasium~\cite{towers2024gymnasium}. Efektem prac inżynierskich jest modularny pakiet \texttt{stoch\_opt}, objęty zestawem 45 automatycznych testów jednostkowych i statyczną kontrolą jakości kodu (\texttt{ruff}). W niniejszym rozdziale opisano architekturę pakietu, najistotniejsze wyzwania implementacyjne i ich rozwiązania oraz wyniki weryfikacji matematycznej (\emph{sanity checks}).
+
+\section{Architektura pakietu \texttt{stoch\_opt}}
+\label{sec:architektura}
+
+Nadrzędnym założeniem projektowym była wymienność optymalizatorów: każdy zaimplementowany algorytm dziedziczy po standardowej klasie bazowej \texttt{torch.optim.Optimizer} i jest tworzony przez wspólną funkcję fabryczną \texttt{build\_optimizer(name, model, cfg)}. Pozwala to uruchamiać ten sam kod pętli treningowej (zarówno w uczeniu nadzorowanym, jak i w Deep RL) dla dowolnego z 17 zarejestrowanych wariantów optymalizatorów bez duplikowania logiki eksperymentu.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Struktura modułowa pakietu \texttt{src/stoch\_opt/} oraz skryptów wykonawczych.}
+  \label{tab:architektura_pakietu}
+  \footnotesize
+  \begin{tabular}{@{}p{5.6cm}p{9.9cm}@{}}
+    \toprule
+    \textbf{Moduł / plik} & \textbf{Odpowiedzialność i główne komponenty} \\
+    \midrule
+    \texttt{optimizers/prox\_dlsqn.py} & Klasa \texttt{ProxDLmLBFGS} (obsługuje warianty \texttt{prox\_dlmlbfgs}, \texttt{dlmlbfgs}, \texttt{dmlbfgs}, \texttt{smlbfgs}), modyfikacja Li--Fukushimy, dwupętlowa rekurencja wektoryzowana na macierzach $(M, d)$. \\
+    \texttt{optimizers/ponos.py} & Klasy \texttt{PoNoS} (w tym wariant \texttt{PoNoS\_prec} oraz tryb \texttt{use\_polyak=False}) i \texttt{ArmijoSLS}. \\
+    \texttt{optimizers/mbcg\_dp.py} & Klasa \texttt{MBCGDP} (Algorytm~1 i tryb zbieżny Algorytm~2; reguły FR, PPR, HS; zabezpieczenia \texttt{clipping}, \texttt{restart}, \texttt{inversion}). \\
+    \texttt{optimizers/ml\_bfgs.py} & Klasa \texttt{mLBFGS} oraz dzielnik parametrów na bloki warstwowe \texttt{make\_block\_param\_groups}. \\
+    \texttt{optimizers/scg.py} & Klasa \texttt{SCG} (warianty \texttt{scg\_adam}, \texttt{scg\_amsgrad}, \texttt{scg\_rmsprop}; harmonogram stały i zanikający). \\
+    \texttt{optimizers/multibatch\_lbfgs.py} & Klasa \texttt{MultiBatchLBFGS} z nakładką $O_k$, ostrożnym pomijaniem krzywizny i line search Armijo/Wolfe. \\
+    \texttt{optimizers/factory.py} & Jednolita fabryka \texttt{build\_optimizer} łącząca własne metody i baseline'y PyTorch (\texttt{sgd}, \texttt{adam}, \texttt{adamw}, \texttt{rmsprop}). \\
+    \texttt{line\_search/armijo.py} & Współdzielone mechanizmy: \texttt{ZhangHagerState}, \texttt{polyak\_init\_step\_size}, \texttt{vaswani\_reset\_step\_size}, \texttt{armijo\_backtracking}, \texttt{wolfe\_backtracking}. \\
+    \texttt{proximal/fista.py} & Operator \texttt{prox\_l1}, zwarta reprezentacja \texttt{CompactLBFGSHessian} (Byrd--Nocedal--Schnabel) oraz solwer \texttt{solve\_prox\_subproblem\_fista} z estymacją $\lambda_{\max}(B_k)$. \\
+    \texttt{sampling/dynamic\_sampling.py} & Harmonogramy \texttt{EpsilonSchedule}, sterownik \texttt{DynamicBatchController} oraz wektorowy wyznacznik gradientów per-sample \texttt{compute\_per\_sample\_grads} (\texttt{torch.func.vmap}). \\
+    \texttt{sampling/overlap\_sampler.py} & \texttt{OverlapBatchSampler} (50\% nakładki dla ERM), \texttt{collate\_subset} oraz \texttt{OverlapReplayBuffer} (bufor kołowy \texttt{uint8} dla DQN z nakładką i trybem strumieniowym). \\
+    \texttt{models/} & \texttt{LinearBinaryClassifier} (straty wypukła i niewypukła), \texttt{RegressionMLP}, \texttt{MNISTSwishMLP}, \texttt{SmallCNN} (z \texttt{GroupNorm}), \texttt{QNetworkMLP}, \texttt{ActorCriticMLP}, \texttt{NatureCNN}, \texttt{ActorCriticCNN}. \\
+    \texttt{tasks/supervised/} & \texttt{datasets.py} (LIBSVM z \texttt{SparseTensorDataset}, California Housing, preloading wizyjny VRAM) oraz \texttt{trainer.py} (\texttt{SupervisedTrainer}). \\
+    \texttt{tasks/rl/} & \texttt{envs.py} (wrappery Atari $84\times 84\times 4$), \texttt{dqn.py} (\texttt{DQNTrainer}) oraz \texttt{a2c.py} (\texttt{A2CTrainer}). \\
+    \texttt{scripts/} & \texttt{run\_supervised.py}, \texttt{run\_rl.py}, seryjny runner wieloziarnowy \texttt{run\_benchmark.py} (z auto-resume) oraz generator wykresów \texttt{plot\_results.py}. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Kluczowe wyzwania inżynieryjne i zastosowane rozwiązania}
+\label{sec:wyzwania_inz}
+
+Przełożenie złożonych algorytmów numerycznych z literatury na wydajny i poprawny kod w PyTorch wymagało rozwiązania sześciu istotnych problemów inżynieryjnych:
+
+\subsection{Ujednolicenie czterech protokołów kroku optymalizacji}
+Standardowe optymalizatory PyTorch (\texttt{SGD}, \texttt{Adam}, a w naszym pakiecie także \texttt{mLBFGS} i \texttt{SCG}) wymagają wyłącznie pojedynczego wywołania \texttt{loss.backward()} oraz \texttt{optimizer.step()}. Pozostałe metody realizują jednak odmienne schematy komunikacji z funkcją celu:
+\begin{enumerate}[leftmargin=0.8cm]
+  \item \textbf{Protokół 1-pass:} \texttt{SGD}, \texttt{Adam}, \texttt{AdamW}, \texttt{RMSProp}, \texttt{mLBFGS}, \texttt{SCG} (brak \texttt{closure}).
+  \item \textbf{Protokół z \texttt{closure} i lekką ewaluacją \texttt{eval\_loss\_closure}:} \texttt{PoNoS}, \texttt{ArmijoSLS}, \texttt{DLmLBFGS}, \texttt{MultiBatchLBFGS}. Rozdzielenie pełnego \texttt{closure} (wywołującego \texttt{backward}) od bezgradientowego \texttt{eval\_loss\_closure} (wykonywanego w \texttt{torch.no\_grad()}) pozwala prowadzić backtracking Armijo bez marnowania obliczeń na zbędne grafy automatycznego różniczkowania.
+  \item \textbf{Protokół dwóch pół-paczek (\texttt{MBCG-DP}):} \texttt{overlap\_grad\_closure} dla podzbioru $\mathcal{R}_{k-1}$ oraz \texttt{new\_grad\_closure} dla podzbioru $\mathcal{S}_k$, połączone z bezgradientową ewaluacją \texttt{eval\_loss\_closure} na pełnej paczce $B_k = \mathcal{R}_{k-1} \cup \mathcal{S}_k$. Zapewnia to dokładną realizację wzoru~\eqref{eq:mbcg_betas} przy całkowitym koszcie IFO równym pojedynczej paczce.
+  \item \textbf{Protokół dynamicznego próbkowania (\texttt{Prox-DLmLBFGS}):} pętla \texttt{\_run\_epoch\_\allowbreak{}dynamic\_prox} wyznacza przed każdym krokiem macierz gradientów indywidualnych, estymuje $S_k$ według~\eqref{eq:sk_var} poprzez wektoryzowane wywołanie \texttt{apply\_inv\_hessian}, ewentualnie powiększa $N_k$, a dopiero potem wywołuje \texttt{optimizer.step()}.
+\end{enumerate}
+Każdy optymalizator zapisuje po kroku obiekt diagnostyczny \texttt{last\_stats} (\texttt{StepStats}), zawierający zaakceptowaną długość kroku, liczbę cofnięć w backtrackingu oraz dokładną liczbę przebiegów \emph{forward} i \emph{backward}. Na tej podstawie \texttt{MetricsLogger} rejestruje równocześnie wszystkie trzy osie ewaluacyjne: epoki (lub kroki środowiska), skumulowaną liczbę wywołań gradientu na przykładach (IFO) oraz precyzyjny czas zegarowy (\texttt{time.perf\_counter}).
+
+\subsection{Wektoryzacja gradientów indywidualnych i rezygnacja z \texttt{BatchNorm}}
+Obliczenie wariancji $S_k$ ze wzoru~\eqref{eq:sk_var} wymaga gradientów $\nabla f_i(x_k)$ osobno dla każdego przykładu $i$ w podpróbce. Naiwna pętla po przykładach w języku Python jest skrajnie nieefektywna, dlatego w funkcji \texttt{compute\_per\_sample\_grads} zastosowano transformacje funkcyjne PyTorch 2.x: \texttt{torch.func.vmap(grad(single\_loss))} w połączeniu z \texttt{functional\_call}, z bezpiecznym przełączeniem na pętlę zapasową w razie napotkania operacji nieobsługiwanych przez \texttt{vmap}. Dodatkowo parametr \texttt{dynamic\_var\_subsample} umożliwia estymację $S_k$ na losowej podpróbce (np.\ 32 lub 64 przykładów), ograniczając złożoność pamięciową z $\mathcal{O}(N_k d)$ do $\mathcal{O}(M d)$.
+
+Z punktu widzenia architektury sieci kluczowa była rezygnacja z warstw normalizacji paczkowej (\texttt{BatchNorm}) w modelach \texttt{SmallCNN} i \texttt{NatureCNN} na rzecz normalizacji grupowej (\texttt{GroupNorm} \cite{wu2018groupnorm}). Warstwa \texttt{BatchNorm} wprowadza sprzężenie pomiędzy przykładami w mini-paczce oraz modyfikuje wewnętrzne statystyki biegnące podczas każdego wywołania \emph{forward}, co zarówno narusza definicję gradientów indywidualnych w \texttt{vmap}, jak i zakłóca powtarzalność funkcji straty w kolejnych próbach backtrackingu Armijo. \texttt{GroupNorm} działa niezależnie dla każdego obrazu, eliminując oba problemy.
+
+\subsection{Bezpieczny dobór kroku FISTA metodą potęgową}
+W podproblemie proksymalnym~\eqref{eq:prox_subproblem} zbieżność algorytmu FISTA wymaga, aby wewnętrzny krok $\eta_{\text{FISTA}}$ nie przekraczał $1 / \lambda_{\max}(B_k)$ \cite{beck2009fista}. W sieciach neuronowych największa wartość własna przybliżenia hesjanu $B_k$ może zmieniać się o kilka rzędów wielkości w trakcie uczenia, co przy stałym kroku prowadzi do rozbieżności do \texttt{NaN}. W klasie \texttt{CompactLBFGSHessian} zaimplementowano więc szybkie wyznaczanie $\lambda_{\max}(B_k)$ metodą potęgową (12 iteracji, z deterministycznym wektorem startowym $\bar{y}_{\text{last}} / \norm{\bar{y}_{\text{last}}}_2$ wskazującym kierunek dużej krzywizny), ustawiając bezpieczny krok $\eta_{\text{FISTA}} = 1 / (1{,}05 \, \lambda_{\max}(B_k))$ oraz adaptacyjny restart pędu przy naruszeniu warunku spadku. Dodatkowo mała macierz $M_k \in \R^{2j \times 2j}$ w~\eqref{eq:bns_explicit} jest rozwiązywana w podwójnej precyzji \texttt{float64}, co eliminuje błędy numeryczne przy złym uwarunkowaniu par historii.
+
+\subsection{Optymalizacja ładowania danych i pamięci dla GPU i Atari}
+Podczas profilowania wydajności na CPU i akceleratorze GPU zidentyfikowano i wyeliminowano dwa krytyczne wąskie gardła wejścia/wyjścia:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{Wektoryzowane ładowanie zbiorów i preloading w VRAM GPU:} w początkowych testach sieci \texttt{SmallCNN} na akceleratorze NVIDIA A100-SXM4-80GB użycie standardowego obiektu \texttt{DataLoader} z transformacjami PIL powodowało $98\%$ bezczynności karty graficznej (czas pojedynczego biegu 20 epok na Fashion-MNIST przekraczał 510~s dla \texttt{SGD}/\texttt{Adam} i 879~s dla \texttt{MBCG-DP}, ponieważ Python wykonywał miliony jednowątkowych konwersji obrazów PIL). W funkcji \texttt{load\_vision\_dataset} wprowadzono jednorazową konwersję całych zbiorów \texttt{MNIST}, \texttt{Fashion-MNIST} ($\sim 210$~MB) i \texttt{CIFAR-10} ($\sim 730$~MB) do znormalizowanego \texttt{TensorDataset} ładowanego bezpośrednio do pamięci VRAM karty graficznej, przy jednoczesnym wyeliminowaniu losowych augmentacji psujących spójność nakładki $50\%$ w \texttt{MBCG-DP}. W \texttt{\_iter\_dataset\_batches} oraz \texttt{collate\_subset} zaimplementowano natywne indeksowanie po stronie urządzenia, co skraca czas obliczeń na GPU o rząd 30--60$\times$ i zapewnia rzetelny pomiar czasu zegarowego samych optymalizatorów. Dla dużych, rzadkich zbiorów LIBSVM (takich jak \texttt{rcv1.binary}) przygotowano dodatkowo klasę \texttt{SparseTensorDataset} przechowującą cechy w formacie CSR.
+  \item \textbf{Przetwarzanie klatek Atari i kompresja bufora \texttt{uint8}:} w module \texttt{tasks/rl/envs.py} funkcja \texttt{make\_env} automatycznie nakłada dla środowisk \texttt{ALE/*} standardowy potok \texttt{AtariPreprocessing} (skala szarości, rozdzielczość $84\times 84$, \emph{frame skip} 4) oraz \texttt{FrameStackObservation(4)}, zwracając tensory o kształcie $(4, 84, 84)$. W buforze \texttt{OverlapReplayBuffer} obserwacje obrazowe składowane są jako \texttt{np.uint8} (z rzutowaniem do \texttt{float32} dopiero dla wybranej mini-paczki 32 przykładów), co czterokrotnie obniża zużycie pamięci RAM (do ok.\ 5,6~GB zamiast $>22$~GB dla $10^5$ par $(s, s')$).
+\end{itemize}
+
+\begin{lstlisting}[caption={Fragment implementacji zwartej reprezentacji macierzy $B_k$ (Byrd--Nocedal--Schnabel) w \texttt{src/stoch\_opt/proximal/fista.py}.},label={lst:compact_bk}]
+@torch.no_grad()
+def matvec(self, v: torch.Tensor) -> torch.Tensor:
+    """Zwraca dokładnie B_k @ v dla wektora v w R^d w czasie O(j*d + j^3)."""
+    if self.j == 0 or self.W is None or self.M is None:
+        return self.gamma_inv * v
+    rhs = (self.W.T @ v).to(torch.float64)
+    try:
+        sol = torch.linalg.solve(self.M, rhs)
+    except RuntimeError:
+        sol = torch.linalg.lstsq(self.M, rhs.unsqueeze(1)).solution.squeeze(1)
+    return self.gamma_inv * v - self.W @ sol.to(dtype=v.dtype)
+\end{lstlisting}
+
+\section{Weryfikacja poprawności implementacji (\emph{Sanity Checks})}
+\label{sec:sanity_checks}
+
+Poprawność matematyczną i programistyczną pakietu zweryfikowano dwuetapowo: poprzez zestaw 45 zautomatyzowanych testów jednostkowych \texttt{pytest} oraz deterministyczny eksperyment testowy na dwóch klasycznych funkcjach analitycznych.
+
+\subsection{Zautomatyzowane testy matematyczne i integracyjne}
+Wszystkie 45 testów w katalogu \texttt{tests/} przechodzi bezbłędnie (z zerową liczbą ostrzeżeń lintera \texttt{ruff}). Obejmują one cztery grupy weryfikacyjne:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{\texttt{test\_proximal\_fista.py} (3 testy):} potwierdza zgodność metody \texttt{matvec(v)} klasy \texttt{CompactLBFGSHessian} z jawnie zbudowaną w \texttt{float64} macierzą $B_k \in \R^{25\times 25}$ z błędem poniżej $10^{-9}$, sprawdza dokładną tożsamość odwrotności $B_k (H_k v) = H_k (B_k v) = v$ względem dwupętlowej rekurencji \texttt{ProxDLmLBFGS} oraz weryfikuje spełnienie warunków optymalności KKT przez rozwiązanie podproblemu proksymalnego $L_1$ zwracane przez FISTA (błąd $<10^{-4}$).
+  \item \textbf{\texttt{test\_optimizers\_math.py} (14 testów):} bada zbieżność wszystkich sześciu rodzin optymalizatorów (w tym wszystkich wariantów \texttt{FR}/\texttt{PPR}/\texttt{HS} i trybu zbieżnego \texttt{MBCG-DP}, wariantów \texttt{SCG}, \texttt{PoNoS\_prec} i \texttt{ArmijoSLS}), weryfikuje spełnienie granic adaptacyjnego tłumienia $\sigma_L \le \hat{\mu}_k \le \sigma_H$ w \texttt{mL-BFGS} oraz spadek złożonego celu $\psi(x)$ w wariancie proksymalnym $L_1$.
+  \item \textbf{\texttt{test\_sampling.py} (6 testów):} testuje poprawność wektoryzowanego \texttt{vmap} (zgodność z jawną pętlą po próbkach), wzrost rozmiaru paczki $N_k$ w \texttt{DynamicBatchController} zarówno dla skończonego $N$, jak i granicy RL $N \to \infty$, dokładnie 50\% nakładki w \texttt{OverlapBatchSampler}, poprawność \texttt{SparseTensorDataset} oraz wrappera \texttt{make\_env} dla \texttt{CartPole-v1} i \texttt{ALE/Pong-v5}.
+  \item \textbf{\texttt{test\_end\_to\_end.py} (22 testy):} weryfikuje kompletne przebiegi treningowe w uczeniu nadzorowanym (klasyfikacja, regresja, sieci CNN) oraz w algorytmach DQN i A2C na środowisku \texttt{CartPole-v1} z logowaniem metryk do plików CSV i JSON.
+\end{itemize}
+
+\subsection{Deterministyczne testy zbieżności: funkcja kwadratowa i funkcja Rosenbrocka}
+W celu bezpośredniej oceny poprawności kierunków poszukiwania i przeszukiwania w kierunku uruchomiono serię testów deterministycznych (\texttt{scripts/run\_benchmark.py --suite sanity}) na dwóch problemach o znanym minimum globalnym $f(x^\star) = 0$:
+\begin{enumerate}[leftmargin=0.8cm]
+  \item \textbf{Źle uwarunkowana funkcja kwadratowa ($d=20$, $\kappa = 50$, 80 iteracji):} $f(x) = \frac{1}{2}(x - x^\star)^\top A (x - x^\star)$, gdzie $A = Q \, \mathrm{diag}(1, \dots, 50) \, Q^\top$ dla losowej macierzy ortogonalnej $Q$, start z $x_0 = 0$ ($f(x_0) = 191{,}35$).
+  \item \textbf{Niewypukła funkcja Rosenbrocka (2D, 120 iteracji):} $f(x_1, x_2) = (1 - x_1)^2 + 100(x_2 - x_1^2)^2$, start z punktu klasycznego $x_0 = (-1{,}2;\, 1{,}0)$ ($f(x_0) = 24{,}20$).
+\end{enumerate}
+Wyniki liczbowe zestawiono w Tabeli~\ref{tab:sanity_results}, a krzywe spadku wartości funkcji celu w skali logarytmicznej przedstawia Rysunek~\ref{fig:sanity_checks}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki deterministycznych testów weryfikacyjnych (\emph{sanity checks}): funkcja kwadratowa ($d=20$, $\kappa=50$, 80 iteracji) oraz niewypukła funkcja Rosenbrocka (2D, 120 iteracji).}
+  \label{tab:sanity_results}
+  \small
+  \begin{tabular}{@{}lrrrr@{}}
+    \toprule
+    \multirow{2}{*}{\textbf{Optymalizator}} & \multicolumn{2}{c}{\textbf{Kwadratowa ($\kappa=50$, $f_0 = 191{,}35$)}} & \multicolumn{2}{c}{\textbf{Rosenbrock 2D ($f_0 = 24{,}20$)}} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+    & $f_{\text{końcowe}}$ & $f_{\text{końcowe}} / f_0$ & $f_{\text{końcowe}}$ & $f_{\text{końcowe}} / f_0$ \\
+    \midrule
+    \texttt{SGD+Momentum} & $1{,}36 \cdot 10^{-2}$ & $7{,}10 \cdot 10^{-5}$ & $1{,}02 \cdot 10^{-1}$ & $4{,}22 \cdot 10^{-3}$ \\
+    \texttt{Adam} & $3{,}27 \cdot 10^{-2}$ & $1{,}71 \cdot 10^{-4}$ & $2{,}63 \cdot 10^{0}$ & $1{,}09 \cdot 10^{-1}$ \\
+    \texttt{DLmLBFGS} & $\mathbf{2{,}58 \cdot 10^{-12}}$ & $\mathbf{1{,}35 \cdot 10^{-14}}$ & $\mathbf{1{,}48 \cdot 10^{-12}}$ & $\mathbf{6{,}11 \cdot 10^{-14}}$ \\
+    \texttt{Multi-Batch L-BFGS} & $\mathbf{6{,}88 \cdot 10^{-13}}$ & $\mathbf{3{,}60 \cdot 10^{-15}}$ & $3{,}74 \cdot 10^{0}$ & $1{,}54 \cdot 10^{-1}$ \\
+    \texttt{MBCG-DP (FR)} & $9{,}91 \cdot 10^{-3}$ & $5{,}18 \cdot 10^{-5}$ & $\mathbf{4{,}27 \cdot 10^{-3}}$ & $\mathbf{1{,}77 \cdot 10^{-4}}$ \\
+    \texttt{PoNoS} ($\xi=0{,}85$) & $2{,}01 \cdot 10^{-3}$ & $1{,}05 \cdot 10^{-5}$ & $1{,}15 \cdot 10^{-1}$ & $4{,}77 \cdot 10^{-3}$ \\
+    \texttt{ArmijoSLS} & $1{,}00 \cdot 10^{-3}$ & $5{,}24 \cdot 10^{-6}$ & $3{,}07 \cdot 10^{0}$ & $1{,}27 \cdot 10^{-1}$ \\
+    \texttt{mL-BFGS} & $4{,}22 \cdot 10^{-2}$ & $2{,}20 \cdot 10^{-4}$ & $3{,}57 \cdot 10^{0}$ & $1{,}48 \cdot 10^{-1}$ \\
+    \texttt{SCG-Adam} & $3{,}20 \cdot 10^{-1}$ & $1{,}67 \cdot 10^{-3}$ & $3{,}87 \cdot 10^{0}$ & $1{,}60 \cdot 10^{-1}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch4_sanity_checks.pdf}
+  \caption{Weryfikacja zbieżności wszystkich zaimplementowanych rodzin optymalizatorów na deterministycznej funkcji kwadratowej ($\kappa=50, d=20$) oraz niewypukłej funkcji Rosenbrocka (2D).}
+  \label{fig:sanity_checks}
+\end{figure}
+
+Uzyskane wyniki jednoznacznie potwierdzają poprawność matematyczną implementacji i dobrze ilustrują różnice między rodzinami metod:
+\begin{itemize}[leftmargin=0.8cm]
+  \item Na wypukłej funkcji kwadratowej oba warianty pełnego L-BFGS z przeszukiwaniem w kierunku (\texttt{DLmLBFGS} oraz \texttt{Multi-Batch L-BFGS}) osiągają zbieżność superliniową, schodząc do precyzji numerycznej pojedynczej dokładności ($\sim 10^{-12}$--$10^{-13}$) w niespełna 40 iteracjach. Na krzywej \texttt{PoNoS} widać charakterystyczne, regularne oscylacje wynikające z niemonotonicznego kryterium Zhanga--Hagera, które mimo lokalnych skoków prowadzą do szybszego spadku niż \texttt{SGD} i \texttt{Adam}.
+  \item Na silnie zakrzywionej, niewypukłej dolinie Rosenbrocka bezkonkurencyjny okazuje się \texttt{DLmLBFGS} ($1{,}48 \cdot 10^{-12}$ w 45 iteracjach), co potwierdza skuteczność modyfikacji krzywizny Li--Fukushimy~\eqref{eq:li_fukushima}. Z metod niewymagających macierzy L-BFGS wyraźnie wygrywa \texttt{MBCG-DP} ($4{,}27 \cdot 10^{-3}$), pokonując zarówno \texttt{PoNoS} ($1{,}15 \cdot 10^{-1}$), jak i metody pierwszego rzędu (\texttt{Adam}: $2{,}63$). Warto odnotować, że \texttt{Multi-Batch L-BFGS} zatrzymuje się na dolinie Rosenbrocka przez narzuconą w literaturze \cite{rafati2019dqnlbfgs} dolną podłogę kroku $\alpha_{\min}$ oraz pomijanie ujemnej krzywizny zamiast jej modyfikacji. Z kolei podczas testowania \texttt{ArmijoSLS} wykryto, że domyślny limit 25 cofnięć przy $\beta = 0{,}9$ ogranicza minimalny krok do $0{,}9^{25} \approx 0{,}072$, co powodowało rozbieżność na funkcji Rosenbrocka; podniesienie limitu \texttt{max\_backtracks} do 60 całkowicie usunęło ten problem.
+\end{itemize}

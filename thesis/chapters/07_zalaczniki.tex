@@ -1,0 +1,79 @@
+\chapter{Struktura repozytorium i reprodukcja eksperymentów}
+\label{app:reprodukcja}
+
+Kompletny kod źródłowy biblioteki \texttt{stoch\_opt}, konfiguracje YAML, testy jednostkowe, notatnik GPU dla środowiska Google Colab oraz wygenerowane tabele i wykresy zostały zgromadzone w repozytorium projektu (\url{https://github.com/KacperD03/Magisterka}). Najważniejsze katalogi obejmują:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \texttt{src/stoch\_opt/} -- źródła pakietu Python (optymalizatory, przeszukiwanie w kierunku, próbkowanie dynamiczne i nakładkowe, operator proksymalny FISTA, architektury sieci, pętle treningowe ML i RL),
+  \item \texttt{tests/} -- 45 testów jednostkowych i integracyjnych (\texttt{pytest}),
+  \item \texttt{configs/} -- pliki konfiguracyjne YAML dla powtarzalnych uruchomień pojedynczych,
+  \item \texttt{scripts/} -- narzędzia wiersza poleceń: \texttt{run\_supervised.py}, \texttt{run\_rl.py}, seryjny runner wieloziarnowy \texttt{run\_benchmark.py} (z automatycznym wznawianiem przebiegów) oraz generator wykresów \texttt{plot\_results.py},
+  \item \texttt{notebooks/run\_on\_gpu\_colab.ipynb} -- gotowy notatnik do wykonania cięższych eksperymentów CNN i Atari na akceleratorze GPU (Google Colab),
+  \item \texttt{docs/results/} -- zarchiwizowane tabele wynikowe (\texttt{tables/*.md, *.csv}) i wykresy wektorowe (\texttt{figures/*.pdf, *.png}).
+\end{itemize}
+
+\begin{lstlisting}[language=bash,caption={Komendy pozwalające na pełną instalację środowiska, weryfikację testów oraz odtworzenie eksperymentów CPU i wykresów.},label={lst:repro_cmds}]
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev,rl]"
+pytest -v
+
+# Reprodukcja zestawów CPU
+python scripts/run_benchmark.py --suite sanity
+python scripts/run_benchmark.py --suite regression --seeds 0 1 2 --epochs 20 --device cpu
+python scripts/run_benchmark.py --suite libsvm --seeds 0 1 2 --epochs 10 --device cpu
+python scripts/run_benchmark.py --suite mnist --seeds 0 1 2 --epochs 10 --subset-size 20000 --device cpu
+python scripts/run_benchmark.py --suite mnist_ablations --seeds 0 1 --epochs 8 --subset-size 10000 --device cpu
+python scripts/run_benchmark.py --suite rl_cartpole --seeds 0 1 2 --total-steps 15000 --device cpu
+python scripts/run_benchmark.py --suite rl_mountaincar --seeds 0 1 2 --total-steps 20000 --device cpu
+python scripts/run_benchmark.py --suite rl_lunarlander --seeds 0 1 2 --total-steps 25000 --device cpu
+
+# Generowanie wykresów PNG i PDF
+python scripts/plot_results.py --results-dir results --out-dir docs/results/figures
+\end{lstlisting}
+
+\chapter{Zestawienie konfiguracji hiperparametrów}
+\label{app:hiperparametry}
+
+W Tabelach~\ref{tab:app_hp_ml} i~\ref{tab:app_hp_rl} udokumentowano dokładne wartości hiperparametrów użyte w skryptach \texttt{scripts/run\_benchmark.py} podczas wszystkich eksperymentów nadzorowanych oraz głębokiego uczenia ze wzmacnianiem.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Hiperparametry optymalizatorów w eksperymentach uczenia nadzorowanego (batch bazowy $b=128$).}
+  \label{tab:app_hp_ml}
+  \scriptsize
+  \begin{tabular}{@{}p{2.6cm}p{12.2cm}@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Wartości parametrów w eksperymentach ML} \\
+    \midrule
+    \texttt{SGD+Mom} & \texttt{momentum=0.9}; \texttt{lr=0.5} (LIBSVM), \texttt{lr=0.01} (California Housing), \texttt{lr=0.05} (MNIST, CNN). \\
+    \texttt{Adam} / \texttt{AdamW} & $\beta_1=0{,}9$, $\beta_2=0{,}999$; \texttt{lr=0.05} (LIBSVM), \texttt{lr=1e-3} (Housing, MNIST, CNN); \texttt{AdamW}: \texttt{weight\_decay=1e-3} (Housing), \texttt{1e-2} (MNIST, CNN). \\
+    \texttt{Prox-DLmLBFGS} & $\alpha_{\text{init}}=5{,}0$ ($2{,}0$ Housing), $\beta=0{,}5$, $t=0{,}45$, $m=5$, $c=0{,}1$, \texttt{fista\_max\_iters=15}, $\lambda = 0{,}01/N$ (LIBSVM, MNIST) lub $10^{-4}$ (Housing); \texttt{dynamic\_var\_subsample} $= 64$ (LIBSVM) / $32$ (MNIST). \\
+    \texttt{DLmLBFGS} & $\alpha_{\text{init}}=5{,}0$ ($2{,}0$ Housing, $1{,}0$ CNN), $\beta=0{,}5$, $t=0{,}45$, $m=5$, $c=0{,}1$, $\lambda=0$, \texttt{use\_line\_search=True}. \\
+    \texttt{PoNoS} & $c=0{,}5$, $c_p=0{,}1$, $\delta=0{,}5$, $\xi=1{,}0$, $\eta_{\max}=10{,}0$, $f^\star=0{,}0$, \texttt{use\_backtrack\_reset=True}. \\
+    \texttt{ArmijoSLS} & $c=0{,}1$, $\beta=0{,}9$, $\gamma=2{,}0$, $\eta_{\max}=1{,}0$, \texttt{reset\_option=2}, \texttt{max\_backtracks=60}. \\
+    \texttt{MBCG-DP (FR)} & \texttt{cg\_rule="fr"}, \texttt{safeguard="clipping"}, $\gamma=0{,}5$, $\delta=0{,}5$, $\xi=1{,}0$, $c_{\text{sps}}=1{,}0$, $\alpha_{\max}=10{,}0$. \\
+    \texttt{mL-BFGS} & $\beta_{\text{EMA}}=0{,}99$, $T=20\text{--}30$, $m=5\text{--}10$, $\sigma_L=0{,}1$ ($0{,}01$ LIBSVM/CNN), $\sigma_H=1{,}5$, $\tau_0=0{,}99$, \texttt{max\_step\_norm=10.0}, \texttt{num\_blocks=1} ($2$ dla CNN); \texttt{lr} $= 0{,}2$ (LIBSVM), $0{,}01$ (Housing), $0{,}05$ (MNIST, CNN). \\
+    \texttt{SCG-Adam} & \texttt{variant="adam"}, $\beta=0{,}9$, $\theta=0{,}999$, $\gamma=0{,}1$, $\delta=0{,}01$, \texttt{lr=0.05} (LIBSVM), \texttt{1e-3} (Housing, MNIST, CNN). \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Hiperparametry optymalizatorów w eksperymentach głębokiego uczenia ze wzmacnianiem (Double DQN i A2C).}
+  \label{tab:app_hp_rl}
+  \scriptsize
+  \begin{tabular}{@{}p{2.6cm}p{12.2cm}@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Konfiguracja Double DQN / A2C (z \texttt{reset\_opt\_on\_target\_sync=True} w DQN)} \\
+    \midrule
+    \texttt{Adam} / \texttt{RMSProp} & DQN: \texttt{lr=1e-3} ($\alpha=0{,}99$ dla \texttt{RMSProp}); A2C: \texttt{lr=3e-3}. \\
+    \texttt{SCG-Adam} & DQN: \texttt{lr=1e-3}; A2C: \texttt{lr=3e-3}; w obu $\beta=0{,}9$, $\theta=0{,}999$, $\gamma=0{,}1$, $\delta=0{,}01$. \\
+    \texttt{mL-BFGS} & DQN: \texttt{lr=5e-3}, $T=25$, $m=10$, \texttt{max\_step\_norm=10.0}; A2C: \texttt{lr=0.01}, $T=15$, \texttt{max\_step\_norm=5.0}; $\beta_{\text{EMA}}=0{,}99$, $\sigma_L=0{,}01$, $\sigma_H=1{,}5$. \\
+    \texttt{PoNoS} & DQN: $c=0{,}5$, $c_p=0{,}2$, $\delta=0{,}5$, $\xi=0{,}9$, $\eta_{\max}=1{,}0$; A2C: \texttt{use\_polyak=False}, $\eta_{\max}=0{,}2$. \\
+    \texttt{ArmijoSLS} & DQN: $c=0{,}1$, $\beta=0{,}9$, $\gamma=1{,}5$, $\eta_{\max}=0{,}5$; A2C: $\eta_{\max}=0{,}2$. \\
+    \texttt{MBCG-DP (FR)} & DQN: \texttt{cg\_rule="fr"}, \texttt{safeguard="clipping"}, $c_{\text{sps}}=1{,}0$, $\alpha_{\max}=0{,}5$. \\
+    \texttt{Multi-Batch L-BFGS} & DQN: \texttt{lr=0.5}, $m=10$, \texttt{line\_search="armijo"}, $\alpha_{\min}=0{,}01$, \texttt{max\_step\_norm=5.0}. \\
+    \texttt{DLmLBFGS} & DQN: $\alpha_{\text{init}}=1{,}0$, $\beta=0{,}5$, $t=0{,}2$, $m=5$, $c=0{,}1$, $\lambda=0$; A2C: $\alpha_{\text{init}}=0{,}5$. \\
+    \bottomrule
+  \end{tabular}
+\end{table}

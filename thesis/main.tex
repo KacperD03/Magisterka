@@ -1,0 +1,206 @@
+\documentclass[12pt,a4paper,twoside,openany]{report}
+
+% --- Kodowanie i język polski ---
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[polish]{babel}
+\usepackage{polski}
+
+% --- Czcionka Times New Roman 12 pkt (wymóg AGH WEAIiIB, Zasady Dyplomowania XI.1) ---
+\usepackage{newtxtext,newtxmath}
+\usepackage{microtype}
+
+% --- Marginesy lustrzane: lewy 3 cm (wewnętrzny), pozostałe 2 cm na nieparzystych; prawy 3 cm na parzystych ---
+\usepackage[
+  a4paper,
+  inner=3cm,
+  outer=2cm,
+  top=2cm,
+  bottom=2cm,
+  headheight=15pt
+]{geometry}
+
+% --- Interlinia 1,25 wiersza (wymóg AGH WEAIiIB, Zasady Dyplomowania XI.1) ---
+\usepackage{setspace}
+\setstretch{1.25}
+
+% --- Matematyka, algorytmy, tabele, grafika ---
+\usepackage{amsmath}
+\usepackage{mathtools}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{cite}
+\usepackage{url}
+\usepackage[hidelinks, unicode=true]{hyperref}
+
+% --- Ścieżka do wykresów wektorowych ---
+\graphicspath{{../docs/results/figures/}}
+
+% --- Styl nagłówków rozdziałów i żywej paginy ---
+\titleformat{\chapter}[hang]
+  {\normalfont\Large\bfseries}
+  {\thechapter.\quad}{0pt}{\Large\bfseries}
+\titlespacing*{\chapter}{0pt}{-10pt}{18pt}
+
+\titleformat{\section}
+  {\normalfont\large\bfseries}
+  {\thesection.\quad}{0pt}{}
+\titleformat{\subsection}
+  {\normalfont\normalsize\bfseries}
+  {\thesubsection.\quad}{0pt}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[LE]{\small\itshape\nouppercase{\leftmark}}
+\fancyhead[RO]{\small\itshape\nouppercase{\rightmark}}
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\footrulewidth}{0pt}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+}
+
+% --- Podpisy rysunków i tabel ---
+\captionsetup{
+  font=small,
+  labelfont=bf,
+  justification=centering
+}
+
+% --- Styl listingów kodu Python ---
+\lstset{
+  language=Python,
+  basicstyle=\ttfamily\footnotesize\setstretch{1.05},
+  keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{green!45!black}\itshape,
+  stringstyle=\color{red!60!black},
+  frame=single,
+  rulecolor=\color{gray!50},
+  breaklines=true,
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=6pt,
+  xleftmargin=12pt,
+  captionpos=b,
+  inputencoding=utf8,
+  extendedchars=true,
+  literate={ą}{{\k{a}}}1 {ć}{{\'c}}1 {ę}{{\k{e}}}1 {ł}{{\l{}}}1
+           {ń}{{\'n}}1 {ó}{{\'o}}1 {ś}{{\'s}}1 {ź}{{\'z}}1 {ż}{{\.z}}1
+           {Ą}{{\k{A}}}1 {Ć}{{\'C}}1 {Ę}{{\k{E}}}1 {Ł}{{\L{}}}1
+           {Ń}{{\'N}}1 {Ó}{{\'O}}1 {Ś}{{\'S}}1 {Ź}{{\'Z}}1 {Ż}{{\.Z}}1
+}
+
+% --- Polskie etykiety algorytmów ---
+\makeatletter
+\renewcommand{\ALG@name}{Algorytm}
+\makeatother
+\algrenewcommand\algorithmicrequire{\textbf{Dane wejściowe:}}
+\algrenewcommand\algorithmicensure{\textbf{Wynik:}}
+\algrenewcommand\algorithmicfor{\textbf{dla}}
+\algrenewcommand\algorithmicdo{\textbf{wykonuj}}
+\algrenewcommand\algorithmicend{\textbf{koniec}}
+\algrenewcommand\algorithmicif{\textbf{jeżeli}}
+\algrenewcommand\algorithmicthen{\textbf{wtedy}}
+\algrenewcommand\algorithmicelse{\textbf{w przeciwnym razie}}
+\algrenewcommand\algorithmicwhile{\textbf{dopóki}}
+\algrenewcommand\algorithmicreturn{\textbf{zwróć}}
+
+% --- Ramka na sekcje oczekujące na wyniki GPU z Google Colab ---
+\newtcolorbox{todoGPUbox}[1][Miejsce na wyniki eksperymentów GPU (Google Colab)]{
+  colback=amberbg,
+  colframe=amberborder,
+  fonttitle=\bfseries\small,
+  title={#1},
+  boxrule=0.8pt,
+  arc=2pt,
+  left=8pt,
+  right=8pt,
+  top=6pt,
+  bottom=6pt
+}
+\definecolor{amberbg}{RGB}{255,250,235}
+\definecolor{amberborder}{RGB}{190,125,0}
+
+% --- Pomocnicze makra matematyczne ---
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\newcommand{\inner}[2]{\left\langle #1, #2 \right\rangle}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\DeclareMathOperator{\prox}{prox}
+\DeclareMathOperator{\sign}{sign}
+
+% --- Ochrona przed wdowami, sierotami i przepełnieniami linii przy nazwach funkcji ---
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+\emergencystretch=2.2em
+
+\hypersetup{
+  pdftitle={Ewaluacja zaawansowanych metod optymalizacji stochastycznej w uczeniu maszynowym i uczeniu ze wzmacnianiem},
+  pdfsubject={Praca dyplomowa magisterska, AGH WEAIiIB}
+}
+
+\begin{document}
+
+% Strona tytułowa, streszczenia i wykaz oznaczeń (bez numeracji w spisie)
+\pagenumbering{roman}
+\input{chapters/00_strona_tytulowa}
+
+\tableofcontents
+\clearpage
+
+\input{chapters/00b_oznaczenia}
+\clearpage
+
+% Główna treść pracy (numeracja arabska)
+\pagenumbering{arabic}
+\setcounter{page}{1}
+
+\input{chapters/01_wstep}
+\input{chapters/02_podstawy_teoretyczne}
+\input{chapters/03_analiza_metod}
+\input{chapters/04_implementacja}
+\input{chapters/05_eksperymenty}
+\input{chapters/06_podsumowanie}
+
+% Bibliografia
+\clearpage
+\addto\captionspolish{\renewcommand{\bibname}{Wykaz literatury}}
+\renewcommand{\bibname}{Wykaz literatury}
+\addcontentsline{toc}{chapter}{Wykaz literatury}
+\bibliographystyle{ieeetr}
+\bibliography{bibliografia}
+
+% Spisy rysunków i tabel
+\clearpage
+\addcontentsline{toc}{chapter}{Spis rysunków}
+\listoffigures
+
+\clearpage
+\addcontentsline{toc}{chapter}{Spis tabel}
+\listoftables
+
+% Załączniki
+\appendix
+\input{chapters/07_zalaczniki}
+
+\end{document}

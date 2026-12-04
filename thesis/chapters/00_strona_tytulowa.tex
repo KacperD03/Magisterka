@@ -1,0 +1,62 @@
+% ============================================================================
+% Strona tytułowa (zgodna z Załącznikiem nr 1 Zasad Dyplomowania WEAIiIB AGH)
+% ============================================================================
+\begin{titlepage}
+\thispagestyle{empty}
+\begin{center}
+  {\large\bfseries AKADEMIA GÓRNICZO-HUTNICZA}\\[0.2em]
+  {\normalsize\bfseries IM. STANISŁAWA STASZICA W KRAKOWIE}\\[0.8em]
+  {\normalsize WYDZIAŁ ELEKTROTECHNIKI, AUTOMATYKI,\\
+  INFORMATYKI I INŻYNIERII BIOMEDYCZNEJ}\\[0.4em]
+  {\small KATEDRA [DO UZUPEŁNIENIA -- NAZWA KATEDRY PROMOTORA]}\\[2.2cm]
+
+  {\Large\bfseries PRACA DYPLOMOWA MAGISTERSKA}\\[1.6cm]
+
+  {\LARGE\bfseries Ewaluacja zaawansowanych metod optymalizacji stochastycznej w uczeniu maszynowym i uczeniu ze wzmacnianiem}\\[0.9cm]
+  {\large\itshape Evaluation of Advanced Stochastic Optimization Methods in Machine Learning and Reinforcement Learning}\\[2.2cm]
+\end{center}
+
+\begin{flushleft}
+  \begin{tabular}{@{}p{5.2cm}p{9.8cm}@{}}
+    \textbf{Autor:} & [Imię i nazwisko autora -- DO UZUPEŁNIENIA] \\[0.35em]
+    \textbf{Nr albumu:} & [Numer albumu -- DO UZUPEŁNIENIA] \\[0.35em]
+    \textbf{Kierunek studiów:} & Informatyka i Systemy Inteligentne \\[0.35em]
+    \textbf{Poziom kształcenia:} & Studia drugiego stopnia \\[0.35em]
+    \textbf{Opiekun pracy:} & [Tytuł naukowy, imię i nazwisko promotora -- DO UZUPEŁNIENIA] \\
+  \end{tabular}
+\end{flushleft}
+
+\vfill
+
+\begin{center}
+  {\normalsize Kraków, 2026}
+\end{center}
+\end{titlepage}
+
+% ============================================================================
+% Streszczenie i Abstract
+% ============================================================================
+\clearpage
+\thispagestyle{plain}
+
+\section*{Streszczenie}
+Dominacja metod optymalizacji pierwszego rzędu, takich jak stochastyczny spadek gradientu z pędem (SGD+Momentum), RMSProp czy Adam, w trenowaniu głębokich sieci neuronowych wynika z ich niskiego kosztu pojedynczej iteracji oraz stabilności w obecności szumu losowego mini-paczek. Jednocześnie metody te charakteryzują się silną wrażliwością na dobór współczynnika uczenia i wolniejszą zbieżnością na zadaniach źle uwarunkowanych. Przeniesienie klasycznych, deterministycznych strategii drugiego rzędu i kierunkowych -- takich jak metoda quasi-Newtonowska L-BFGS, nieliniowe gradienty sprzężone (CG) czy adaptacyjne przeszukiwanie w kierunku (line search) -- do reżimu stochastycznego napotyka jednak istotne bariery teoretyczne i obliczeniowe.
+
+Niniejsza praca obejmuje kompleksową analizę teoretyczną, samodzielną implementację od podstaw w środowisku PyTorch (pakiet \texttt{stoch\_opt}) oraz przekrojową ewaluację empiryczną sześciu współczesnych rodzin zaawansowanych metod optymalizacji stochastycznej: proksymalnego stochastycznego L-BFGS z dynamicznym próbkowaniem i przeszukiwaniem w kierunku (\texttt{Prox-DLmLBFGS}), blokowego L-BFGS z wygładzaniem krzywizny (\texttt{mL-BFGS}), wielopaczkowego L-BFGS z nakładką danych (\texttt{Multi-Batch L-BFGS}), nieliniowych gradientów sprzężonych z trwałością danych (\texttt{MBCG-DP}), skalowanych gradientów sprzężonych (\texttt{SCG}) oraz metod stochastycznego przeszukiwania w kierunku (\texttt{ArmijoSLS}, \texttt{PoNoS}). Zaproponowano również autorskie adaptacje wybranych algorytmów do niestacjonarnych problemów głębokiego uczenia ze wzmacnianiem (Double DQN oraz A2C z estymacją GAE).
+
+Ewaluację przeprowadzono w jednolitym protokole wieloziarnowym na trzech niezależnych osiach porównawczych: postępie epokowym (lub krokach środowiska), koszcie wywołań gradientu (IFO) oraz rzeczywistym czasie zegarowym. Zmierzone eksperymenty obejmują weryfikację deterministyczną, reprodukcję zadań LIBSVM (\texttt{ijcnn1}, \texttt{w8a}) i klasyfikacji MNIST MLP, regresję nieliniową (\texttt{California Housing}), trzy badania ablacyjne (wrażliwość na współczynnik uczenia, gładkość funkcji aktywacji Swish względem ReLU oraz wpływ regularyzacji proksymalnej $L_1$ metodą FISTA) oraz klasyczne środowiska Gymnasium (\texttt{CartPole-v1}, \texttt{MountainCar-v0}, \texttt{LunarLander-v3}). Sekcje dotyczące sieci konwolucyjnych (Fashion-MNIST, CIFAR-10) oraz pełnych przebiegów Atari (\texttt{ALE/Pong-v5}, \texttt{ALE/Breakout-v5}) na akceleratorach GPU zostały przygotowane strukturalnie do uzupełnienia po zakończeniu obliczeń w środowisku Google Colab. Uzyskane wyniki wskazują wyraźnie obszary, w których metody SLS i sprzężone eliminują strojenie współczynnika uczenia i przewyższają klasyczne algorytmy adaptacyjne, jak również granice ich opłacalności w czasie zegarowym i w reżimie on-policy RL.
+
+\medskip
+\noindent\textbf{Słowa kluczowe:} optymalizacja stochastyczna, L-BFGS, stochastyczne gradienty sprzężone, przeszukiwanie w kierunku (SLS), operator proksymalny, FISTA, uczenie maszynowe, głębokie uczenie ze wzmacnianiem, DQN, A2C, PyTorch.
+
+\vspace{0.8cm}
+
+\section*{Abstract}
+First-order optimization algorithms such as SGD with momentum, RMSProp, and Adam remain the standard choice for training deep neural networks due to their low per-iteration cost and robustness to mini-batch noise. However, they are notoriously sensitive to step-size tuning and can suffer from slow convergence on ill-conditioned objectives. Adapting classical deterministic techniques---limited-memory quasi-Newton methods (L-BFGS), nonlinear conjugate gradients (CG), and adaptive line search---to stochastic finite-sum and streaming settings poses substantial theoretical and algorithmic challenges.
+
+This thesis presents a theoretical analysis, a from-scratch PyTorch implementation (\texttt{stoch\_opt}), and a systematic empirical evaluation of six modern families of advanced stochastic optimization methods: proximal stochastic L-BFGS with dynamical sampling and line search (\texttt{Prox-DLmLBFGS}), momentum-based block-wise L-BFGS (\texttt{mL-BFGS}), overlapping multi-batch L-BFGS (\texttt{Multi-Batch L-BFGS}), mini-batch conjugate gradients with data persistency (\texttt{MBCG-DP}), scaled conjugate gradients (\texttt{SCG}), and stochastic line search methods (\texttt{ArmijoSLS}, \texttt{PoNoS}). Furthermore, practical adaptations are developed for non-stationary deep reinforcement learning algorithms (Double DQN and A2C with GAE).
+
+All methods are benchmarked across multiple random seeds along three complementary axes: epochs or environment steps, incremental first-order oracle (IFO) calls, and wall-clock time. Experimental suites cover deterministic sanity checks, LIBSVM classification (\texttt{ijcnn1}, \texttt{w8a}), MNIST MLP classification, nonlinear regression (\texttt{California Housing}), ablation studies (step-size sensitivity, Swish vs.\ ReLU smoothness, and FISTA $L_1$ proximal regularization), and Gymnasium control benchmarks (\texttt{CartPole-v1}, \texttt{MountainCar-v0}, \texttt{LunarLander-v3}), with structured placeholders reserved for ongoing GPU convolutional and Atari evaluations. The results reveal sharp trade-offs between sample efficiency, hyperparameter robustness, computational overhead, and stability across supervised learning, off-policy DQN, and on-policy A2C.
+
+\medskip
+\noindent\textbf{Keywords:} stochastic optimization, L-BFGS, stochastic conjugate gradient, stochastic line search, proximal operator, FISTA, machine learning, deep reinforcement learning, DQN, A2C, PyTorch.

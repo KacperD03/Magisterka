@@ -1,0 +1,289 @@
+\chapter{Analiza wybranych zaawansowanych metod optymalizacji stochastycznej}
+\label{ch:metody}
+
+Niniejszy rozdział stanowi rdzeń teoretyczny pracy. Omówiono w nim sześć współczesnych rodzin zaawansowanych algorytmów optymalizacji stochastycznej, które zostały następnie zaimplementowane i poddane ewaluacji empirycznej. Każda metoda została przeanalizowana pod kątem mechanizmu konstrukcji kierunku poszukiwania, strategii doboru kroku, ochrony dodatniej określoności (lub kierunku spadku), założeń teoretycznych oraz udowodnionych temp zbieżności. W Podrozdziale~\ref{sec:adaptacja_rl} przedstawiono autorskie adaptacje wybranych algorytmów do niestacjonarnego środowiska głębokiego uczenia ze wzmacnianiem, a Podrozdział~\ref{sec:porownanie_teoretyczne} podsumowuje wszystkie metody w jednolitym zestawieniu porównawczym.
+
+% ============================================================================
+\section{Proksymalny stochastyczny L-BFGS z dynamicznym próbkowaniem i SLS (\texttt{Prox-DLmLBFGS})}
+\label{sec:prox_dlmlbfgs}
+
+Filar niniejszej pracy stanowi algorytm \texttt{Prox-DLSQN} w wariancie \texttt{Prox-DLmLBFGS} opracowany przez Zhanga i Li (2025) \cite{zhang2025proxdlsqn}. Metoda ta rozwiązuje złożone zadanie minimalizacji~\eqref{eq:composite}, łącząc cztery ściśle ze sobą współpracujące komponenty: (1) dynamiczny dobór rozmiaru paczki $N_k$ ograniczający wariancję estymatora gradientu, (2) zmodyfikowaną aktualizację krzywizny L-BFGS (\texttt{SmLBFGS}) gwarantującą dodatnią określoność przybliżenia hesjanu nawet w zadaniach niewypukłych, (3) podproblem proksymalny rozwiązywany metodą FISTA z użyciem zwartej reprezentacji $B_k$ oraz (4) stochastyczne przeszukiwanie w kierunku Armijo.
+
+\subsection{Dynamiczne próbkowanie i test wariancji}
+\label{subsec:dynamic_sampling}
+
+Zamiast narzucać z góry malejący harmonogram kroku $\alpha_k \to 0$, algorytm \texttt{Prox-DLmLBFGS} kontroluje błąd stochastyczny $e_k = g_k - \nabla f(x_k)$ poprzez stopniowe zwiększanie rozmiaru paczki $N_k = |\mathcal{N}_k|$. Kluczową własnością analizy Zhanga i Li \cite{zhang2025proxdlsqn} jest pomiar wariancji nie samego gradientu, lecz kierunku przeskalowanego przez przybliżenie odwrotności hesjanu $H_k = B_k^{-1}$. Dla bieżącej podpróbki $\mathcal{N}_k$ wyznacza się próbkową estymację wariancji:
+\begin{equation}
+  S_k = \frac{1}{N_k - 1} \sum_{i \in \mathcal{N}_k} \norm{H_k \nabla f_i(x_k) - H_k g_k}_2^2.
+  \label{eq:sk_var}
+\end{equation}
+W przypadku skończonego zbioru danych o liczności $N$ stosuje się korekcję dla populacji skończonej i weryfikuje warunek tolerancji:
+\begin{equation}
+  \frac{N - N_k}{N - 1} \cdot \frac{S_k}{N_k} \le \varepsilon_k,
+  \label{eq:dyn_test}
+\end{equation}
+gdzie ciąg progów $\varepsilon_k \to 0$ spełnia warunek sumowalności $\sum_{k=0}^{\infty} \varepsilon_k < \infty$. W pracy~\cite{zhang2025proxdlsqn} rozważa się trzy harmonogramy: wielomianowy $\varepsilon_k = C / k^{1+\kappa}$, geometryczny $\varepsilon_k = C (1 + \kappa)^{-k}$ (dla silnie wypukłych celów) oraz hybrydowy $\varepsilon_k = \max\{C \cdot \gamma^k, \, C / k^{1+\kappa}\}$ (stosowany w eksperymentach MNIST). Jeśli nierówność~\eqref{eq:dyn_test} nie jest spełniona, rozmiar paczki zostaje powiększony do minimalnej wartości całkowitej spełniającej kryterium:
+\begin{equation}
+  N_k^{\text{nowe}} = \min\!\left(N, \, \left\lceil \frac{N \, (S_k / \varepsilon_k)}{N - 1 + S_k / \varepsilon_k} \right\rceil\right).
+  \label{eq:dyn_update}
+\end{equation}
+Mechanizm ten pozwala na szybkie, tanie iteracje na małych paczkach w początkowej fazie uczenia, a następnie automatyczne zwiększanie dokładności gradientu w pobliżu punktu stacjonarnego.
+
+\subsection{Modyfikacja krzywizny Li--Fukushimy (\texttt{SmLBFGS})}
+\label{subsec:smlbfgs}
+
+Aby zagwarantować stabilną dodatnią określoność przybliżenia hesjanu bez założenia wypukłości, Zhang i Li adaptują ideę modyfikacji BFGS Li i Fukushimy \cite{li2001modifiedbfgs} do przypadku stochastycznego z ograniczoną pamięcią. Po przejściu do punktu $x_{k+1}$ wyznacza się przyrost parametrów $s_k = x_{k+1} - x_k$ oraz spójną różnicę gradientów obliczoną na \emph{tej samej} paczce $\mathcal{N}_k$:
+\begin{equation}
+  \tilde{y}_k = \nabla f_{\mathcal{N}_k}(x_{k+1}) - \nabla f_{\mathcal{N}_k}(x_k).
+  \label{eq:y_tilde}
+\end{equation}
+Następnie wektor $\tilde{y}_k$ podlega korekcji krzywizny z parametrem $c > 0$:
+\begin{equation}
+  c_k = c + \max\!\left(-\frac{s_k^\top \tilde{y}_k}{\norm{s_k}_2^2}, \, 0\right), \qquad \bar{y}_k = \tilde{y}_k + c_k s_k.
+  \label{eq:li_fukushima}
+\end{equation}
+Prosty rachunek pokazuje, że dla każdego niezerowego kroku $s_k$ zachodzi wówczas ścisła dolna granica krzywizny:
+\begin{equation}
+  s_k^\top \bar{y}_k = s_k^\top \tilde{y}_k + c_k \norm{s_k}_2^2 \ge c \norm{s_k}_2^2 > 0.
+  \label{eq:curv_lower_bound}
+\end{equation}
+Zgodnie z Twierdzeniem~3.1 w \cite{zhang2025proxdlsqn}, dla $L$-gładkich funkcji składowych gwarantuje to równomierne ograniczenie wartości własnych macierzy $\bar{B}_k$: $\underline{\lambda} I \preceq \bar{B}_k \preceq \bar{\lambda} I$, gdzie $\bar{\lambda} = (d + m)\frac{(2L + c)^2}{c}$ oraz $\underline{\lambda} = c^{m+d} / \bar{\lambda}^{m+d-1}$. Iloczyn $H_k v = \bar{B}_k^{-1} v$ wyznacza się dwupętlową rekurencją L-BFGS w czasie $\mathcal{O}(md)$ z bazowym skalowaniem $\gamma_k = \frac{s_{k-1}^\top \bar{y}_{k-1}}{\bar{y}_{k-1}^\top \bar{y}_{k-1}}$.
+
+\subsection{Podproblem proksymalny (FISTA) i przeszukiwanie Armijo SLS}
+\label{subsec:prox_fista_sls}
+
+Kierunek przejścia $\Delta_k = z_k - x_k$ definiowany jest poprzez rozwiązanie skalowanego podproblemu proksymalnego:
+\begin{equation}
+  z_k = \argmin_{u \in \R^d} \left\{ g_k^\top (u - x_k) + \frac{1}{2}(u - x_k)^\top B_k (u - x_k) + h(u) \right\}.
+  \label{eq:prox_subproblem}
+\end{equation}
+Gdy $h(u) \equiv 0$ (wariant gładki \texttt{DLmLBFGS}), rozwiązanie~\eqref{eq:prox_subproblem} ma postać jawną $\Delta_k = -H_k g_k$, niewymagającą żadnej pętli wewnętrznej. Natomiast gdy $h(u) = \lambda \norm{u}_1$ ($\lambda > 0$), podproblem~\eqref{eq:prox_subproblem} rozwiązywany jest metodą FISTA \cite{beck2009fista}. W każdej iteracji wewnętrznej gradient części kwadratowej $g_k + B_k (u - x_k)$ obliczany jest bez jawnej budowy macierzy $B_k \in \R^{d \times d}$, z użyciem zwartej reprezentacji Byrda--Nocedala--Schnabla~\eqref{eq:bns_compact} \cite{byrd1994representations}:
+\begin{equation}
+  B_k = \gamma_k^{-1} I - W_k M_k^{-1} W_k^\top, \quad
+  W_k = \begin{bmatrix} \gamma_k^{-1} S_k & \bar{Y}_k \end{bmatrix}, \quad
+  M_k = \begin{bmatrix} \gamma_k^{-1} S_k^\top S_k & L_k \\ L_k^\top & -D_k \end{bmatrix},
+  \label{eq:bns_explicit}
+\end{equation}
+gdzie $S_k, \bar{Y}_k \in \R^{d \times j}$ ($j \le m$) zawierają kolumny historii, $D_k = \mathrm{diag}(s_i^\top \bar{y}_i)$, a $(L_k)_{p,q} = s_p^\top \bar{y}_q$ dla $p > q$ oraz $0$ w przeciwnym razie.
+
+Długość kroku $\alpha_k = \alpha_{\text{init}} \beta^{l_k}$ (gdzie $\beta \in (0, 1)$) dobiera się za pomocą monotonicznego przeszukiwania Armijo dla złożonej funkcji celu na paczce $\mathcal{N}_k$:
+\begin{equation}
+  f_{\mathcal{N}_k}(x_k + \alpha_k \Delta_k) + h(x_k + \alpha_k \Delta_k) \le f_{\mathcal{N}_k}(x_k) + h(x_k) + t \, \alpha_k \Big( g_k^\top \Delta_k + h(z_k) - h(x_k) \Big),
+  \label{eq:prox_armijo}
+\end{equation}
+z parametrem $t \in (0, 1)$ (w pracy \cite{zhang2025proxdlsqn}: $\alpha_{\text{init}} = 5$, $\beta = 0{,}5$, $t = 0{,}45$, $m = 5$, $c = 0{,}1$).
+
+\begin{algorithm}[htbp]
+  \caption{Schemat pojedynczej iteracji \texttt{Prox-DLmLBFGS} \cite{zhang2025proxdlsqn}}
+  \label{alg:prox_dlmlbfgs}
+  \begin{algorithmic}[1]
+    \Require Punkt $x_k$, rozmiar paczki $N_k$, historia par $\{(s_i, \bar{y}_i)\}$, parametry $\alpha_{\text{init}}, \beta, t, c, \lambda$.
+    \State Wylosuj mini-paczkę $\mathcal{N}_k$ rozmiaru $N_k$; wyznacz wariancję $S_k$ według~\eqref{eq:sk_var}.
+    \If{warunek~\eqref{eq:dyn_test} nie zachodzi}
+      \State Zwiększ $N_k$ według~\eqref{eq:dyn_update} i pobierz nową paczkę $\mathcal{N}_k$.
+    \EndIf
+    \State Oblicz wartość straty $f_{\mathcal{N}_k}(x_k)$ i gradient $g_k = \nabla f_{\mathcal{N}_k}(x_k)$.
+    \If{$\lambda = 0$}
+      \State $\Delta_k \leftarrow -H_k g_k$ (dwupętlowa rekurencja L-BFGS), $z_k \leftarrow x_k + \Delta_k$.
+    \Else
+      \State Wyznacz $z_k$ z podproblemu~\eqref{eq:prox_subproblem} metodą FISTA z macierzą zwartą~\eqref{eq:bns_explicit}; $\Delta_k \leftarrow z_k - x_k$.
+    \EndIf
+    \State Dobierz najmniejsze $l_k \ge 0$ takie, że $\alpha_k = \alpha_{\text{init}} \beta^{l_k}$ spełnia~\eqref{eq:prox_armijo}.
+    \State Ustaw $x_{k+1} \leftarrow x_k + \alpha_k \Delta_k$, $s_k \leftarrow x_{k+1} - x_k$.
+    \State Wyznacz spójny gradient $\nabla f_{\mathcal{N}_k}(x_{k+1})$, oblicz $\tilde{y}_k$ i zmodyfikowany wektor $\bar{y}_k$ z~\eqref{eq:li_fukushima}.
+    \State Zaktualizuj bufor historii L-BFGS parą $(s_k, \bar{y}_k)$ o maksymalnej długości $m$.
+  \end{algorithmic}
+\end{algorithm}
+
+\subsection{Gwarancje zbieżności}
+Przy założeniach $L$-gładkości składowych $f_i$, wypukłości $h$, nieobciążoności gradientu oraz postępowo ograniczonej wariancji $\E[\norm{\nabla f_i(x_k) - \nabla f(x_k)}^2 \mid \mathcal{F}_k] \le \delta^2 \frac{N-1}{N - N_k}$ Zhang i Li \cite{zhang2025proxdlsqn} udowadniają:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{Przypadek niewypukły (Twierdzenia 4.1--4.4):} zbieżność prawie pewną każdego punktu skupienia do punktu stacjonarnego, subliniowe tempo zbieżności $\E[\norm{\mathcal{G}(x_R)}^2] = \mathcal{O}(1/K)$ oraz złożoność wywołań gradientu $\mathcal{O}(1/\epsilon^{2+\kappa})$ dla $\varepsilon_k = C / k^{1+\kappa}$.
+  \item \textbf{Przypadek wypukły (Twierdzenia 4.5--4.6):} szerszy dopuszczalny zakres kroku maksymalnego $\bar{\alpha} < 2t\underline{\lambda}/L$ przy zachowaniu tempa $\mathcal{O}(1/K)$ i złożoności $\mathcal{O}(1/\epsilon^{2+\kappa})$.
+  \item \textbf{Przypadek $\mu$-silnie wypukły (Twierdzenia 4.7--4.8):} globalną zbieżność liniową $\E[\psi(x_k) - \psi(x_\star)] = \mathcal{O}(\rho^k)$ dla geometrycznie malejącego $\varepsilon_k = C(1+\kappa)^{-k}$ oraz optymalną złożoność wywołań gradientu $\mathcal{O}(1/\epsilon)$.
+\end{itemize}
+Ważną zaletą tej teorii jest brak wymogu założenia interpolacji. Z praktycznego punktu widzenia kosztem uzyskania tych gwarancji jest jednak konieczność dwóch przebiegów \texttt{backward} na krok (do wyznaczenia $\tilde{y}_k$ na tej samej paczce), koszt estymacji gradientów indywidualnych dla $S_k$ oraz iteracje wewnętrzne FISTA przy $\lambda > 0$.
+
+% ============================================================================
+\section{Stałobatchowe metody quasi-Newtonowskie: \texttt{mL-BFGS} i \texttt{Multi-Batch L-BFGS}}
+\label{sec:fixed_lbfgs}
+
+Ponieważ dynamiczne powiększanie paczki i podwójne przejścia \texttt{backward} mogą ograniczać skalowalność w dużych sieciach neuronowych i środowiskach RL, w pracy zbadano dwie komplementarne stałobatchowe alternatywy quasi-Newtonowskie.
+
+\subsection{Blokowy L-BFGS z wygładzaniem krzywizny (\texttt{mL-BFGS})}
+\label{subsec:ml_bfgs}
+
+Algorytm \texttt{mL-BFGS} zaproponowany przez Niu i in.\ (2023) \cite{niu2023mlbfgs} eliminuje całkowicie potrzebę drugiego przebiegu \texttt{backward} oraz procedury \emph{line search}, zachowując koszt iteracji porównywalny z \texttt{SGD} i \texttt{Adam}. W celu redukcji szumu par krzywizny $(s_k, y_k)$ metoda utrzymuje wykładnicze średnie kroczące (EMA) parametrów oraz gradientów z wysokim współczynnikiem wygładzania $\beta \in (0, 1)$ (typowo $\beta \in \{0{,}99, 0{,}999\}$):
+\begin{equation}
+  m_{\theta, t} = \beta m_{\theta, t-1} + (1 - \beta) \theta_t, \qquad
+  m_{g, t} = \beta m_{g, t-1} + (1 - \beta) g_t.
+  \label{eq:mlbfgs_ema}
+\end{equation}
+Jak wykazano w Lemacie~1 pracy \cite{niu2023mlbfgs}, w obecności szumu gaussowskiego o wariancji $\epsilon^2$ wygładzanie~\eqref{eq:mlbfgs_ema} redukuje wariancję szumu w różnicy gradientów do $\frac{4(1-\beta)}{1+\beta}\epsilon^2$. Aby uniknąć zbyt małych różnic parametrów, pary krzywizny aktualizowane są okresowo co $T$ kroków (po fazie rozgrzewki \texttt{SGD} trwającej $2T$ iteracji):
+\begin{equation}
+  s_k = m_{\theta, kT} - m_{\theta, (k-1)T}, \qquad y_k = m_{g, kT} - m_{g, (k-1)T}.
+  \label{eq:mlbfgs_pairs}
+\end{equation}
+Dla zachowania stabilnego spektrum przybliżenia hesjanu w zadaniach niewypukłych stosuje się dwustronne, adaptacyjne tłumienie krzywizny (\emph{adaptive damping}) z granicami $0 < \sigma_L < 1 < \sigma_H$ oraz parametrem bazowym $\tau_0 \in (0, 1]$:
+\begin{equation}
+  \mu_k = \frac{s_k^\top y_k}{\norm{s_k}_2^2}, \qquad
+  \tau_k = \begin{cases}
+    \min\!\left(\frac{1 - \sigma_L}{1 - \mu_k}, \tau_0\right) & \text{gdy } \mu_k \le \sigma_L, \\
+    \min\!\left(\frac{\sigma_H - 1}{\mu_k - 1}, \tau_0\right) & \text{gdy } \mu_k \ge \sigma_H, \\
+    \tau_0 & \text{w przeciwnym razie},
+  \end{cases}
+  \qquad \hat{y}_k = \tau_k y_k + (1 - \tau_k) s_k.
+  \label{eq:mlbfgs_damping}
+\end{equation}
+Lemat~4 w \cite{niu2023mlbfgs} dowodzi, że po tłumieniu iloraz Rayleigha spełnia $\sigma_L \le \frac{s_k^\top \hat{y}_k}{\norm{s_k}_2^2} \le \sigma_H$, a przybliżenie odwrotności hesjanu spełnia $\frac{1}{\sigma_H} I \preceq \hat{H}_k \preceq \frac{M + 1}{\sigma_L} I$. Ponadto parametry sieci można podzielić na niezależne bloki warstwowe (aproksymacja blokowo-diagonalna), co poprawia uwarunkowanie i skalowalność pamięciową. Przy założeniach $\Lambda$-gładkości oraz warunku $\lambda$-PL Twierdzenie~2 w \cite{niu2023mlbfgs} gwarantuje liniową zbieżność w wartości oczekiwanej dla odpowiednio małego kroku $\eta_t$. Warto jednak zauważyć istotny niuans praktyczny zaobserwowany w naszych eksperymentach: gdy $\sigma_L = 0{,}01$, górne ograniczenie wzmocnienia $\hat{H}_k$ sięga $(M+1)/\sigma_L$, dlatego metoda wciąż wymaga starannego strojenia współczynnika uczenia lub ograniczenia normy kroku (\texttt{max\_step\_norm}).
+
+\subsection{Wielopaczkowy L-BFGS z nakładką danych (\texttt{Multi-Batch L-BFGS})}
+\label{subsec:multibatch_lbfgs}
+
+Drugim nurtem stałobatchowego L-BFGS — szczególnie istotnym w kontekście DQN — jest metoda \texttt{Multi-Batch L-BFGS} zapoczątkowana przez Berahasa, Nocedala i Takáča \cite{berahas2016multibatch} i zaadaptowana do głębokiego Q-uczenia na grach Atari przez Rafatiego i Marcię (2019) \cite{rafati2019dqnlbfgs}. Zamiast losować rozłączne paczki i liczyć dwa pełne gradienty, kolejne mini-paczki $J_k = O_{k-1} \cup O_k$ oraz $J_{k+1} = O_k \cup O_{k+1}$ współdzielą dokładnie połowę przykładów $O_k$. Pozwala to złożyć bieżący gradient z wykorzystaniem zbuforowanego wyniku z poprzedniego kroku:
+\begin{equation}
+  g_k^{(J_k)} = \frac{1}{2}\!\left(\nabla \mathcal{L}^{(O_{k-1})}(w_k) + \nabla \mathcal{L}^{(O_k)}(w_k)\right),
+  \label{eq:mb_grad}
+\end{equation}
+oraz obliczyć spójną różnicę krzywizny wyłącznie na części wspólnej $O_k$:
+\begin{equation}
+  s_k = w_{k+1} - w_k, \qquad y_k = \nabla \mathcal{L}^{(O_k)}(w_{k+1}) - \nabla \mathcal{L}^{(O_k)}(w_k).
+  \label{eq:mb_curv}
+\end{equation}
+Zamiast modyfikacji Li--Fukushimy czy tłumienia, metoda stosuje ostrożne pomijanie (\emph{cautious skipping}): para $(s_k, y_k)$ trafia do bufora L-BFGS wyłącznie wtedy, gdy $s_k^\top y_k > \varepsilon_{\text{curv}} \norm{s_k}_2 \norm{y_k}_2$. Kierunek $p_k = -H_k g_k^{(J_k)}$ jest następnie skalowany długością kroku $\alpha_k \in [\alpha_{\min}, 1]$ wyznaczaną za pomocą przeszukiwania z warunkami Armijo lub Wolfe'a (w pracy \cite{rafati2019dqnlbfgs} z dolną podłogą $\alpha_{\min} = 0{,}1$). W analizie teoretycznej (Twierdzenia 1--2 w \cite{rafati2019dqnlbfgs}) wykazano liniową zbieżność do otoczenia optimum dla silnie wypukłego ryzyka empirycznego przy stałym kroku oraz warunki kontrakcji funkcji wartości $Q$.
+
+% ============================================================================
+\section{Stochastyczne metody gradientów sprzężonych: \texttt{MBCG-DP} i \texttt{SCG}}
+\label{sec:stoch_cg}
+
+Rodzina metod gradientów sprzężonych została reprezentowana przez dwa silnie kontrastujące podejścia: pełną nieliniową metodę CG z nakładką paczek i niemonotonicznym SLS (\texttt{MBCG-DP}) oraz ultralekki skalowany kierunek sprzężony wbudowany w metody adaptacyjne (\texttt{SCG}).
+
+\subsection{Nieliniowe gradienty sprzężone z trwałością danych (\texttt{MBCG-DP})}
+\label{subsec:mbcg_dp}
+
+Algorytm \texttt{MBCG-DP} (\emph{Mini-Batch Conjugate Gradient with Data Persistency}) zaproponowany przez Lapucciego i Pucciego (2026) \cite{lapucci2026mbcgdp} rozwiązuje kluczowy problem stochastycznego nieliniowego CG: w klasycznych wzorach~\eqref{eq:cg_betas} porównuje się gradienty z dwóch kolejnych iteracji, co na niezależnych mini-paczkach generuje błędne współczynniki $\beta_k$. Podobnie jak w metodach z nakładką, każda paczka rozmiaru $b$ dzieli się na dwie równe części $B_k = \mathcal{R}_{k-1} \cup \mathcal{S}_k$, gdzie $\mathcal{R}_{k-1} \subset B_{k-1}$ stanowi $50\%$ przykładów zachowanych z poprzedniej iteracji, a $\mathcal{S}_k$ to $50\%$ nowych próbek. W jednej iteracji wykonuje się dwa pół-batchowe przebiegi \texttt{backward} — osobno na $\mathcal{R}_{k-1}$ oraz na $\mathcal{S}_k$ — dzięki czemu łączny koszt obliczenia gradientu pozostaje równy $1\times$ pełnej paczce (choć w praktyce pojawiają się dwa mniejsze wywołania jądra obliczeniowego).
+
+Współczynnik sprzężenia $\beta_k$ wyznacza się ściśle na wspólnej podpróbce $\mathcal{R}_{k-1}$ (wobec zapamiętanego gradientu $\nabla f_{\mathcal{R}_{k-1}}(x^{k-1})$):
+\begin{equation}
+  \beta_k^{\text{FR}} = \frac{\norm{\nabla f_{\mathcal{R}_{k-1}}(x^k)}_2^2}{\norm{\nabla f_{\mathcal{R}_{k-1}}(x^{k-1})}_2^2}, \qquad
+  \beta_k^{\text{PPR}} = \max\!\left(\frac{\nabla f_{\mathcal{R}_{k-1}}(x^k)^\top \Delta g_{\mathcal{R}_{k-1}}}{\norm{\nabla f_{\mathcal{R}_{k-1}}(x^{k-1})}_2^2}, \, 0\right),
+  \label{eq:mbcg_betas}
+\end{equation}
+gdzie $\Delta g_{\mathcal{R}_{k-1}} = \nabla f_{\mathcal{R}_{k-1}}(x^k) - \nabla f_{\mathcal{R}_{k-1}}(x^{k-1})$ (analogicznie zdefiniowana jest reguła HS). Ponieważ w zadaniach nieliniowych i stochastycznych kierunek $d_k = -g_k + \beta_k d_{k-1}$ może utracić własność spadkowości ($d_k^\top g_k \ge 0$), stosuje się strategię zabezpieczającą: w wariancie domyślnym (\texttt{clipping}, najlepszym w badaniach autorów \cite{lapucci2026mbcgdp}) współczynnik $\beta_k$ jest wielokrotnie dzielony przez $2$ aż do uzyskania $d_k^\top g_k < 0$ (alternatywy to pełny \texttt{restart} do $-g_k$ lub inwersja kierunku).
+
+Długość kroku dobierana jest bez ręcznego strojenia przez połączenie uogólnionego kroku Polaka (\emph{Generalized SPS} \cite{loizou2021sps,lapucci2026mbcgdp}):
+\begin{equation}
+  \alpha_{k, 0} = \min\!\left(\frac{f_{B_k}(x^k) - f^\star}{c_{\text{sps}} \norm{d_k}_2^2}, \, \alpha_{\max}\right)
+  \label{eq:mbcg_sps}
+\end{equation}
+z niemonotonicznym backtrackingiem Armijo Zhanga--Hagera~\eqref{eq:zh_ref} ($\xi = 1{,}0$, $\gamma = 0{,}5$, $\delta = 0{,}5$, $\alpha_{\max} = 10{,}0$). W analizie teoretycznej (Algorytm~2 i Twierdzenie~5.3 w \cite{lapucci2026mbcgdp}) autorzy wykazują ponadto, że przy korekcji obciążenia próbkowania nakładkowego (Stwierdzenie~5.1), ograniczeniu normy kierunku i współczynnika $\beta_k \le \bar{\beta}$ oraz spełnieniu $L$-gładkości, warunku PL i interpolacji (implikujących SGC), metoda osiąga \textbf{liniowe tempo zbieżności} w wartości oczekiwanej przy złożoności $\mathcal{O}(\log(1/\epsilon))$. W praktyce (Algorytm~1) pomija się korekcję obciążenia, gdyż przyspiesza to zbieżność empiryczną.
+
+\subsection{Skalowana metoda gradientów sprzężonych (\texttt{SCG})}
+\label{subsec:scg}
+
+Zupełnie inną filozofię przyjęli Sato, Izumi i Iiduka (2024) \cite{sato2024scg}. Zamiast wprowadzać nakładki paczek lub pętle \emph{line search}, zaproponowali metodę \texttt{SCG} (\emph{Scaled Conjugate Gradient}), która bezpośrednio zastępuje surowy gradient $g_n$ skalowanym kierunkiem sprzężonym $G_n$ wewnątrz adaptacyjnych optymalizatorów pierwszego rzędu (\texttt{Adam}, \texttt{AMSGrad}, a także \texttt{RMSProp}):
+\begin{equation}
+  G_n = (1 + \gamma_n) g_n - \delta_n G_{n-1}, \qquad \gamma_n \ge 0, \quad \delta_n \in [0, 0{,}5],
+  \label{eq:scg_dir}
+\end{equation}
+z istotnym, jawnym znakiem minus przy poprzednim wektorze $G_{n-1}$ (Równanie~(2) w \cite{sato2024scg}). Następnie wektor $G_n$ zasila zarówno pierwszy moment, jak i diagonalny preconditioning drugiego rzędu:
+\begin{align}
+  m_n &= \beta_n m_{n-1} + (1 - \beta_n) G_n, & \hat{m}_n &= \frac{m_n}{1 - \zeta^{n+1}}, \label{eq:scg_m}\\
+  v_n &= \theta v_{n-1} + (1 - \theta) (G_n \odot G_n), & x_{n+1} &= x_n - \alpha_n \frac{\hat{m}_n}{\sqrt{\hat{v}_n} + \epsilon}, \label{eq:scg_step}
+\end{align}
+gdzie w wariancie \texttt{SCGAdam} stosuje się $\hat{v}_n = \max(\hat{v}_{n-1}, v_n / (1 - \theta^{n+1}))$ i $\zeta = \beta$, natomiast w \texttt{SCGAMSGrad} przyjmuje się $\hat{v}_n = \max(\hat{v}_{n-1}, v_n)$ i $\zeta = 0$.
+
+Ogromną zaletą teoretyczną pracy \cite{sato2024scg} jest bardzo słaby zestaw założeń (Założenia~2.1 i~3.1): dowody zbieżności \textbf{nie wymagają ani $L$-gładkości gradientu, ani warunku interpolacji}, a jedynie ciągłej różniczkowalności, ograniczonego drugiego momentu gradientu, monotoniczności diagonalnego preconditionera oraz ograniczoności trajektorii. Przy stałym kroku Twierdzenie~1 gwarantuje ograniczenie średniego iloczynu skalarnego $\mathcal{O}(1/N) + C_1\alpha + C_2\beta + C_3\delta$, natomiast przy kroku malejącym $\alpha_n = \mathcal{O}(1/\sqrt{n})$ (Twierdzenie~3) uzyskuje się subliniową zbieżność $\mathcal{O}(1/\sqrt{N})$ w zadaniach niewypukłych i zbieżność prawie pewną w zadaniach wypukłych (Stwierdzenie~4). Pod względem inżynierskim \texttt{SCG} wykonuje dokładnie jeden przebieg \texttt{backward}, dzięki czemu jego czas iteracji jest niemal identyczny z \texttt{Adam}, co czyni go naturalnym kandydatem zarówno dla dużych sieci CNN, jak i niestacjonarnego A2C.
+
+% ============================================================================
+\section{Stochastyczne przeszukiwanie w kierunku: \texttt{ArmijoSLS} i \texttt{PoNoS}}
+\label{sec:sls_ponos}
+
+Ostatnią badaną rodzinę stanowią czyste metody pierwszego rzędu wspomagane automatycznym, stochastycznym przeszukiwaniem w kierunku na stałej mini-paczce, pozbawione narzutu estymacji hesjanu.
+
+\subsection{Monotoniczny Armijo SLS (\texttt{ArmijoSLS})}
+\label{subsec:vaswani_sls}
+
+Przełomowa praca Vaswaniego i in.\ (2019) \cite{vaswani2019painless} wykazała, że w modelach nadparametryzowanych spełniających warunek interpolacji klasyczny, monotoniczny warunek Armijo sprawdzany na bieżącej mini-paczce $\mathcal{B}_k$:
+\begin{equation}
+  f_{\mathcal{B}_k}(x_k - \eta_k g_k) \le f_{\mathcal{B}_k}(x_k) - c \, \eta_k \norm{g_k}_2^2
+  \label{eq:vaswani_armijo}
+\end{equation}
+wystarcza do uzyskania deterministycznych temp zbieżności bez znajomości stałych Lipschitza $L_i$ (Twierdzenie~1: zbieżność liniowa dla funkcji silnie wypukłych z $c = 1/2$; Twierdzenie~2: tempo $\mathcal{O}(1/T)$ dla funkcji wypukłych z $c > 1/2$; Twierdzenie~3: tempo $\mathcal{O}(1/T)$ dla funkcji niewypukłych pod warunkiem SGC). Aby uniknąć kosztownego startowania z dużego $\eta_{\max}$ w każdym kroku, a zarazem pozwolić długości kroku rosnąć w płaskich rejonach krajobrazu straty, autorzy wprowadzili heurystykę resetu (Algorytm~2, opcja~2):
+\begin{equation}
+  \eta_{k, 0} = \min\!\left(\eta_{k-1} \cdot \gamma^{b / N}, \, \eta_{\max}\right),
+  \label{eq:vaswani_reset}
+\end{equation}
+gdzie domyślnie $c = 0{,}1$, $\beta = 0{,}9$, $\gamma = 2{,}0$, $\eta_{\max} = 1{,}0$. Każda nieudana próba w backtrackingu wymaga wyłącznie przebiegu w przód (\emph{forward pass}) bez obliczania dodatkowych gradientów.
+
+\subsection{Niemonotoniczny SLS z krokiem Polaka (\texttt{PoNoS})}
+\label{subsec:ponos}
+
+Galli, Rauhut i Schmidt (2023) \cite{galli2023ponos} zauważyli, że rygorystyczny monotoniczny warunek~\eqref{eq:vaswani_armijo} w praktyce zbyt często redukuje krok na zaszumionych powierzchniach strat głębokich sieci, spowalniając zbieżność i zwiększając liczbę przebiegów \emph{forward}. Ich algorytm \texttt{PoNoS} (\emph{POlyak NOnmonotone Stochastic line search}) wprowadza trzy istotne usprawnienia:
+\begin{enumerate}[leftmargin=0.8cm]
+  \item \textbf{Niemonotoniczny warunek Zhanga--Hagera:} w warunku Armijo bieżąca strata $f_{\mathcal{B}_k}(x_k)$ zostaje zastąpiona wartością referencyjną $C_k$ z równania~\eqref{eq:zh_ref} (domyślnie $\xi = 1{,}0$, $c = 0{,}5$, $\delta = 0{,}5$):
+  \begin{equation}
+    f_{\mathcal{B}_k}(x_k - \eta_k g_k) \le C_k - c \, \eta_k \norm{g_k}_2^2.
+    \label{eq:ponos_armijo}
+  \end{equation}
+  \item \textbf{Inicjalizacja krokiem Polaka (SPS):} zamiast heurystyki~\eqref{eq:vaswani_reset} początkowy krok wyznacza się analitycznie na podstawie bieżącej straty i kwadratu normy gradientu \cite{loizou2021sps,galli2023ponos}:
+  \begin{equation}
+    \eta_{k, 0} = \min\!\left(\frac{f_{\mathcal{B}_k}(x_k) - f^\star}{c_p \norm{g_k}_2^2}, \, \eta_{\max}\right), \qquad c_p = 0{,}1, \quad \eta_{\max} = 10{,}0, \quad f^\star = 0.
+    \label{eq:ponos_polyak}
+  \end{equation}
+  \item \textbf{Technika resetowania licznika cofnięć ($\bar{l}_k$):} algorytm zapamiętuje skorygowany licznik cofnięć $\bar{l}_{k+1} = \max(\bar{l}_k + l_k - 1, 0)$ i rozpoczyna kolejne przeszukiwanie od przeskalowanego kroku $\alpha_{\text{start}} = \eta_{k, 0} \cdot \delta^{\bar{l}_k}$. W rezultacie średnia liczba cofnięć spada w praktyce w okolice zera, ograniczając narzut \emph{forward} do ułamka iteracji.
+\end{enumerate}
+W pracy \cite{galli2023ponos} udowodniono zbieżność liniową dla zadań silnie wypukłych (Twierdzenie~1) oraz niewypukłych spełniających warunek PL (Twierdzenie~3 — zastępujący silniejsze założenie SGC z \cite{vaswani2019painless}), a także tempo $\mathcal{O}(1/k)$ dla zadań wypukłych (Twierdzenie~2), pod warunkiem interpolacji oraz odpowiednio dobranego parametru $\xi$. Zaimplementowano również wariant \texttt{PoNoS\_prec} z dodatku D.5 tej pracy (diagonalny preconditioning drugiego momentu $v_k$ z $\beta_1 = 0$).
+
+Istotną konsekwencją wzoru~\eqref{eq:ponos_polyak} — jak również wzoru~\eqref{eq:mbcg_sps} w \texttt{MBCG-DP} — jest wrażliwość na założenie $f^\star = 0$. Gdy zadanie nie spełnia warunku interpolacji i posiada niezerowy, nieusuwalny poziom szumu ($f^\star > 0$), licznik $f_{\mathcal{B}_k}(x_k) - 0$ nie zanika w pobliżu optimum, co zawyża krok początkowy i może wywoływać późne oscylacje. Zjawisko to zostanie jednoznacznie potwierdzone empirycznie na zbiorze \texttt{California Housing} w Rozdziale~\ref{ch:eksperymenty}.
+
+% ============================================================================
+\section{Autorska adaptacja metod do głębokiego uczenia ze wzmacnianiem}
+\label{sec:adaptacja_rl}
+
+Bezpośrednie podpięcie optymalizatorów zaprojektowanych dla skończonych sum ERM do pętli treningowych DQN i A2C prowadzi do szeregu błędów formalnych i niestabilności numerycznej. W ramach niniejszej pracy opracowano spójny zestaw czterech mechanizmów adaptacyjnych zintegrowanych w modułach \texttt{DQNTrainer} i \texttt{A2CTrainer}:
+
+\begin{enumerate}[leftmargin=0.8cm]
+  \item \textbf{Granica strumieniowa $N \to \infty$ z limitem $N_{\max}$ dla dynamicznego próbkowania:} w RL nie istnieje stały zbiór danych rozmiaru $N$. W granicy $N \to \infty$ czynnik korekcji populacji skończonej $\frac{N - N_k}{N - 1} \to 1$, więc warunek~\eqref{eq:dyn_test} przechodzi w $S_k / N_k \le \varepsilon_k$. Aby zapobiec nieograniczonemu rozrostowi paczki na strumieniu danych, wprowadzono twardy górny limit $N_{\max}$ oraz ograniczenie tempa jednorazowego wzrostu (\texttt{growth\_cap\_factor}). Analogicznie w regule resetu~\eqref{eq:vaswani_reset} dla nieznanego $N$ zastosowano łagodny wykładnik zastępczy $0{,}02$.
+  \item \textbf{Zamrażanie celów Bellmana na czas przeszukiwania w kierunku i estymacji krzywizny:} podczas ewaluacji kolejnych punktów próbnych $w_k + \alpha p_k$ w \texttt{ArmijoSLS}, \texttt{PoNoS}, \texttt{MBCG-DP}, \texttt{DLmLBFGS} i \texttt{Multi-Batch L-BFGS} wektor celów TD $y_j^{\text{DDQN}}$ z równania~\eqref{eq:ddqn_target} obliczany jest \emph{raz} przed krokiem optymalizatora w kontekście \texttt{torch.no\_grad()} i pozostaje zamrożony aż do zakończenia backtrackingu i ewentualnego wyznaczenia drugiego gradientu $\nabla \mathcal{L}(w_{k+1})$. Gwarantuje to, że funkcja straty testowana w warunku Armijo oraz przy wyznaczaniu pary $(s_k, y_k)$ jest dokładnie tą samą, dobrze określoną funkcją matematyczną.
+  \item \textbf{Okresowy reset historii krzywizny i stanu niemonotonicznego przy synchronizacji sieci docelowej:} w Double DQN co \texttt{target\_update\_freq} aktualizacji następuje skopiowanie wag $\theta^- \leftarrow \theta$, co skokowo zmienia kształt powierzchni błędu TD. W takim momencie zmagazynowane pary krzywizny $(s_i, y_i)$ w \texttt{Prox-DLmLBFGS}, \texttt{mL-BFGS} i \texttt{Multi-Batch L-BFGS}, poprzedni kierunek $d_{k-1}$ w \texttt{MBCG-DP} oraz pamięć średniej strat $C_k$ w \texttt{PoNoS} odnoszą się do nieaktualnej funkcji celu. Wprowadzenie automatycznego resetu stanu optymalizatora w chwili synchronizacji $\theta^-$ (\texttt{reset\_opt\_on\_target\_sync=True}) zapobiega propagacji przestarzałej krzywizny.
+  \item \textbf{Wyłączenie inicjalizacji Polaka w on-policy A2C:} w algorytmie A2C funkcja celu~\eqref{eq:a2c_loss} może przyjmować wartości ujemne (z powodu członu $-\hat{A}_t \log \pi_\theta$ oraz premii entropijnej), wobec czego założenie $f^\star = 0$ w równaniu~\eqref{eq:ponos_polyak} jest fałszywe i zeruje licznik kroku Polaka. Dla \texttt{PoNoS} w A2C automatycznie przełączany jest tryb \texttt{use\_polyak=False}, zastępujący inicjalizację Polaka bezpiecznym resetem kroku~\eqref{eq:vaswani_reset}.
+\end{enumerate}
+
+% ============================================================================
+\section{Zestawienie porównawcze metod i sformułowanie hipotez}
+\label{sec:porownanie_teoretyczne}
+
+Tabela~\ref{tab:porownanie_metod} gromadzi kluczowe własności algorytmiczne, złożoność pamięciową, liczbę przebiegów propagacji wstecznej i główne założenia teoretyczne wszystkich badanych metod oraz punktów odniesienia.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Porównanie właściwości teoretycznych i obliczeniowych badanych optymalizatorów.}
+  \label{tab:porownanie_metod}
+  \scriptsize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}p{2.35cm}p{1.6cm}p{1.45cm}p{2.1cm}p{3.0cm}p{3.5cm}@{}}
+    \toprule
+    \textbf{Metoda} & \textbf{Rodzina} & \textbf{Pamięć} & \textbf{Koszt 1 kroku (\texttt{bwd} / LS)} & \textbf{Główne założenia teoretyczne} & \textbf{Kluczowa zaleta / ograniczenie} \\
+    \midrule
+    \texttt{SGD+Mom} \cite{polyak1964momentum} & I rząd & $\mathcal{O}(d)$ & $1\times$ bwd / brak & $L$-gładkość, ogr.\ wariancja & Najniższy koszt; silna wrażliwość na \texttt{lr} \\
+    \texttt{Adam} / \texttt{AdamW} \cite{kingma2015adam,loshchilov2019adamw} & I rząd adapt. & $\mathcal{O}(d)$ & $1\times$ bwd / brak & Ogr.\ gradienty (zbieżność po korekcie \texttt{AMSGrad}) & Standard ML/RL; tylko diagonalne skalowanie, wrażliwy na duże \texttt{lr} \\
+    \texttt{Prox-DLmLBFGS} \cite{zhang2025proxdlsqn} & Quasi-Newton + SLS + Prox & $\mathcal{O}(md)$ & $2\times$ bwd + LS + $S_k$ + FISTA & $L$-gładkość, postęp.\ ogr.\ wariancja (bez interpolacji) & Odporny na \texttt{lr}, wspiera $L_1$, brak wymogu interpolacji; wysoki koszt zegarowy na MLP/CNN \\
+    \texttt{DLmLBFGS} \cite{zhang2025proxdlsqn} & Quasi-Newton + SLS & $\mathcal{O}(md)$ & $2\times$ bwd + LS & Jak wyżej (dla $h \equiv 0$, stały batch w ablacji) & Brak FISTA i \texttt{vmap}; wyraźnie szybszy niż wariant proksymalny \\
+    \texttt{mL-BFGS} \cite{niu2023mlbfgs} & Quasi-Newton (EMA, bloki) & $\mathcal{O}(md)$ & $1\times$ bwd / brak & $\Lambda$-gładkość, warunek $\lambda$-PL & Koszt bliski \texttt{SGD}/\texttt{Adam}; nadal wymaga strojenia \texttt{lr} i $\sigma_L$ \\
+    \texttt{Multi-Batch L-BFGS} \cite{rafati2019dqnlbfgs,berahas2016multibatch} & Quasi-Newton (overlap) & $\mathcal{O}(md)$ & $1\text{--}2\times$ bwd + LS & Silna wypukłość (w \cite{rafati2019dqnlbfgs}), ogr.\ hesjan & Spójna krzywizna bez wzrostu $N_k$; wrażliwy na hałas w małych paczkach RL \\
+    \texttt{MBCG-DP} \cite{lapucci2026mbcgdp} & Nieliniowe CG + SLS & $\mathcal{O}(d)$ & $2\times$ pół-bwd + LS & $L$-gładkość, PL, interpolacja (SGC) & Niska pamięć, odporność na \texttt{lr}, wysoka skuteczność; podatny na $f^\star > 0$ \\
+    \texttt{SCG} (\texttt{SCGAdam}) \cite{sato2024scg} & Skalowane CG adapt. & $\mathcal{O}(d)$ & $1\times$ bwd / brak & Ciągła różniczkowalność, ogr.\ 2.\ moment (bez $L$-gładk.!) & Koszt identyczny z \texttt{Adam}, stabilny w CNN i A2C; wrażliwy na \texttt{lr} \\
+    \texttt{ArmijoSLS} \cite{vaswani2019painless} & SLS monotoniczny & $\mathcal{O}(d)$ & $1\times$ bwd + LS & $L_i$-gładkość, interpolacja / SGC & Automatyczny \texttt{lr}, stabilny nawet przy $f^\star > 0$; czasem zbyt konserwatywny \\
+    \texttt{PoNoS} \cite{galli2023ponos} & SLS niemonot. + Polak & $\mathcal{O}(d)$ & $1\times$ bwd + mało LS & $L_i$-gładkość, interpolacja, PL & Bardzo mało cofnięć, szybki zegarowo; wrażliwy na niezerowy poziom szumu $f^\star > 0$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Na podstawie przeprowadzonej analizy teoretycznej sformułowano cztery główne hipotezy badawcze podlegające weryfikacji w Rozdziale~\ref{ch:eksperymenty}:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{H1:} Metody wyposażone w przeszukiwanie w kierunku (\texttt{PoNoS}, \texttt{ArmijoSLS}, \texttt{MBCG-DP}, \texttt{DLmLBFGS}) zachowają stabilną zbieżność w szerokim zakresie początkowej długości kroku (obejmującym kilka rzędów wielkości), podczas gdy \texttt{Adam} i \texttt{SGD+Momentum} załamią się dla dużych wartości \texttt{lr}.
+  \item \textbf{H2:} Na zadaniach nadzorowanych o małym i średnim wymiarze (\texttt{LIBSVM}, \texttt{MNIST MLP}) metody SLS i sprzężone dorównają lub przewyższą \texttt{Adam} pod względem dokładności testowej, natomiast pełny \texttt{Prox-DLmLBFGS} (z FISTA i estymacją $S_k$) będzie istotnie wolniejszy w czasie zegarowym od lekkich wariantów stałobatchowych (\texttt{PoNoS}, \texttt{ArmijoSLS}, \texttt{SCG-Adam}).
+  \item \textbf{H3:} Metody quasi-Newtonowskie (\texttt{DLmLBFGS}, \texttt{mL-BFGS}) wykażą wyraźnie większy spadek jakości przy zastąpieniu gładkiej aktywacji \texttt{Swish} niegładkim \texttt{ReLU} niż metody pierwszego rzędu, a operator proksymalny FISTA pozwoli uzyskać istotną rzadkość wag przy minimalnej utracie dokładności.
+  \item \textbf{H4:} W uczeniu ze wzmacnianiem zaawansowane metody z adaptacjami z Podrozdziału~\ref{sec:adaptacja_rl} okażą się konkurencyjne wobec \texttt{Adam}/\texttt{RMSProp} w off-policy Double DQN, natomiast w on-policy A2C (z uwagi na wysoką wariancję i nieograniczoną z dołu stratę polityki) przewagę zachowają adaptacyjne metody pierwszego rzędu (\texttt{RMSProp}, \texttt{Adam}, \texttt{SCG-Adam}).
+\end{itemize}

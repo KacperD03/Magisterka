@@ -1,0 +1,52 @@
+\chapter*{Wykaz ważniejszych oznaczeń i skrótów}
+\addcontentsline{toc}{chapter}{Wykaz ważniejszych oznaczeń i skrótów}
+
+\section*{Oznaczenia matematyczne}
+\begin{tabular}{@{}p{3.4cm}p{11.6cm}@{}}
+  $x, x_k \in \R^d$ & wektor parametrów (wag) modelu w iteracji $k$; wymiar przestrzeni parametrów $d$ \\
+  $f(x), F(x, \xi)$ & gładka funkcja celu (ryzyko empiryczne / oczekiwane) oraz strata dla pojedynczego przykładu $\xi$ \\
+  $h(x)$ & niegładki człon regularyzujący (w pracy: $h(x) = \lambda \norm{x}_1$ dla $\lambda \ge 0$) \\
+  $\psi(x) = f(x) + h(x)$ & złożona funkcja celu minimalizowana w problemach proksymalnych \\
+  $N, N_k, b$ & całkowita liczebność zbioru danych, dynamiczny rozmiar mini-paczki w kroku $k$ oraz stały rozmiar paczki \\
+  $g_k = \nabla f_{N_k}(x_k)$ & stochastyczny estymator gradientu funkcji gładkiej na mini-paczce w kroku $k$ \\
+  $B_k, H_k \in \R^{d \times d}$ & quasi-Newtonowskie przybliżenie macierzy Hessego ($B_k$) oraz jej odwrotności ($H_k = B_k^{-1}$) \\
+  $s_k, y_k, \bar{y}_k$ & przyrost parametrów $s_k = x_{k+1} - x_k$, przyrost gradientu $y_k$ oraz jego zmodyfikowana lub stłumiona wersja $\bar{y}_k$ \\
+  $m$ & rozmiar okna historii par krzywizny $(s_i, y_i)$ w metodach L-BFGS \\
+  $d_k, p_k$ & kierunek poszukiwania (kierunek spadkowy) w iteracji $k$ \\
+  $\alpha_k, \eta_k$ & długość kroku (współczynnik uczenia) w iteracji $k$ \\
+  $C_k, Q_k, \xi$ & referencyjna wartość straty, waga kumulacyjna oraz współczynnik niemonotoniczności w schemacie Zhanga--Hagera \\
+  $S_k, \varepsilon_k$ & próbkowa estymacja wariancji kierunku oraz próg tolerancji w teście dynamicznego próbkowania \\
+  $\pi_\theta(a \mid s), Q_\theta(s, a), V_\theta(s)$ & polityka agenta, funkcja wartości akcji oraz funkcja wartości stanu w uczeniu ze wzmacnianiem \\
+  $\gamma, \lambda_{\text{GAE}}$ & współczynnik dyskontowania nagród oraz parametr uogólnionej estymacji przewagi (GAE) \\
+\end{tabular}
+
+\section*{Skróty}
+\begin{tabular}{@{}p{3.4cm}p{11.6cm}@{}}
+  A2C & Advantage Actor-Critic -- synchroniczny algorytm typu aktor--krytyk \\
+  ALE & Arcade Learning Environment -- środowisko gier Atari 2600 \\
+  BFGS / L-BFGS & algorytm Broydena--Fletchera--Goldfarba--Shanno i jego wariant z ograniczoną pamięcią \\
+  CG & Conjugate Gradient -- metoda gradientów sprzężonych \\
+  CNN & Convolutional Neural Network -- splotowa sieć neuronowa \\
+  DQN & Deep Q-Network -- głębokie Q-uczenie \\
+  EMA & Exponential Moving Average -- wykładnicza średnia krocząca \\
+  ERM & Empirical Risk Minimization -- minimalizacja ryzyka empirycznego \\
+  FISTA & Fast Iterative Shrinkage-Thresholding Algorithm \\
+  FR / PPR / HS & reguły sprzężenia Fletchera--Reevesa, Polaka--Ribière'a (Polyaka) oraz Hestenesa--Stiefela \\
+  GAE & Generalized Advantage Estimation -- uogólniona estymacja przewagi \\
+  IFO & Incremental First-Order Oracle -- liczba wywołań gradientu na pojedynczych przykładach \\
+  KKT & warunki Karusha--Kuhna--Tuckera \\
+  KL & dywergencja Kullbacka--Leiblera \\
+  MBCG-DP & Mini-Batch Conjugate Gradient with Data Persistency \\
+  MDP & Markov Decision Process -- decyzyjny proces Markowa \\
+  MLP & Multi-Layer Perceptron -- wielowarstwowy perceptron \\
+  MSE & Mean Squared Error -- błąd średniokwadratowy \\
+  PoNoS & Polyak Nonmonotone Stochastic Line Search \\
+  Prox-DLmLBFGS & Proximal Dynamical-Sampling Line-Search Modified L-BFGS \\
+  RL & Reinforcement Learning -- uczenie ze wzmacnianiem \\
+  SCG & Scaled Conjugate Gradient -- skalowana metoda gradientów sprzężonych \\
+  SGD & Stochastic Gradient Descent -- stochastyczny spadek gradientu \\
+  SLS & Stochastic Line Search -- stochastyczne przeszukiwanie w kierunku \\
+  SPS & Stochastic Polyak Step-size -- stochastyczny krok Polaka \\
+  TD & Temporal Difference -- metoda różnic czasowych \\
+  TRPO & Trust Region Policy Optimization \\
+\end{tabular}

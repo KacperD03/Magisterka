@@ -47,3 +47,19 @@ runs/
 *.ckpt
 *.onnx
 *.h5
+
+# LaTeX build artifacts (keep thesis/praca_magisterska.pdf tracked)
+thesis/*.aux
+thesis/*.bbl
+thesis/*.blg
+thesis/*.fdb_latexmk
+thesis/*.fls
+thesis/*.lof
+thesis/*.log
+thesis/*.lot
+thesis/*.out
+thesis/*.synctex.gz
+thesis/*.toc
+thesis/chapters/*.aux
+thesis/main.pdf
+

@@ -1,0 +1,35 @@
+\chapter{Podsumowanie i wnioski}
+\label{ch:podsumowanie}
+
+W niniejszej pracy magisterskiej zrealizowano pełny cykl badawczo-inżynierski: od analizy teoretycznej współczesnych metod optymalizacji stochastycznej, przez ich samodzielną implementację od zera w środowisku PyTorch (pakiet \texttt{stoch\_opt}), aż po systematyczną ewaluację wieloziarnową na trzech osiach porównawczych (epoki/kroki, koszt IFO oraz czas zegarowy) w zadaniach uczenia maszynowego i głębokiego uczenia ze wzmacnianiem.
+
+\section{Odpowiedzi na pytania badawcze}
+\label{sec:odpowiedzi_pb}
+
+Na podstawie przeprowadzonych eksperymentów (obejmujących komplet badań CPU, przy zastrzeżeniu trwającego uzupełnienia części GPU dla sieci konwolucyjnych i Atari) sformułowano następujące odpowiedzi na pytania badawcze postawione w Rozdziale~\ref{ch:wstep}:
+
+\begin{enumerate}[label=\textbf{PB\arabic*.}, leftmargin=1.2cm]
+  \item \textbf{Odporność na dobór współczynnika uczenia:} Badanie ablacyjne na MNIST MLP jednoznacznie potwierdziło, że stochastyczne przeszukiwanie w kierunku praktycznie eliminuje ryzyko rozbieżności przy przeszacowaniu początkowej długości kroku. Podczas gdy \texttt{Adam} załamywał się od $\text{lr} = 0{,}1$ ($10{,}3\%$ acc), a \texttt{SGD+Momentum} wybuchał do \texttt{NaN} od $\text{lr} = 1{,}0$, algorytmy \texttt{MBCG-DP}, \texttt{PoNoS} i \texttt{DLmLBFGS} utrzymywały stabilną dokładność $94{,}1\%\text{--}95{,}5\%$ aż do wartości $5{,}0$. Wyjątkiem spośród metod drugiego rzędu okazał się \texttt{mL-BFGS} (pozbawiony line search), który nadal wymaga starannego strojenia \texttt{lr}, $\sigma_L$ oraz przycinania normy kroku.
+  \item \textbf{Kompromis między jakością zbieżności a kosztem obliczeniowym:} Analiza wieloosiowa ujawniła wyraźny podział na metody lekkie i ciężkie. Lekkie metody SLS (\texttt{PoNoS}, \texttt{ArmijoSLS}) oraz skalowane gradienty sprzężone (\texttt{SCG-Adam}) dodają do kosztu \texttt{Adam} zaledwie $7\%\text{--}28\%$ czasu zegarowego, nierzadko przewyższając go jakością (np.\ \texttt{ArmijoSLS} na \texttt{California Housing} i \texttt{CartPole} DQN; \texttt{PoNoS} i \texttt{ArmijoSLS} na \texttt{MNIST MLP}). Z kolei pełny \texttt{Prox-DLmLBFGS} z testem wariancji \texttt{vmap} i solwerem FISTA — choć teoretycznie najogólniejszy i najlepszy pod względem dokładności na wypukłym \texttt{ijcnn1} ($92{,}16\%$, szczyt $92{,}80\%$) — na CPU generuje $8$-krotny narzut czasowy na problemach liniowych i ponad $44$-krotny na $109$-tysięcznym MLP. Wariant gładki \texttt{DLmLBFGS} (bez FISTA i \texttt{vmap}) redukuje ten narzut ponad $14$-krotnie.
+  \item \textbf{Wpływ własności problemu (szum, gładkość, regularyzacja $L_1$):} Wszystkie trzy czynniki okazały się kluczowe:
+  \begin{itemize}
+    \item \emph{Brak interpolacji ($f^\star > 0$):} na zaszumionej regresji \texttt{California Housing} ($\text{MSE} \approx 0{,}25$) metody oparte na kroku Polaka/SPS z założeniem $f^\star = 0$ (\texttt{PoNoS}, \texttt{MBCG-DP}) wpadły w silne oscylacje, podczas gdy monotoniczny \texttt{ArmijoSLS} pokonał wszystkie pozostałe metody ($\text{MSE} = 0{,}2548$).
+    \item \emph{Gładkość funkcji aktywacji:} zamiana gładkiego \texttt{Swish} na niegładkie \texttt{ReLU} obniżyła dokładność metod L-BFGS o $1{,}59\text{--}2{,}23\text{ pp}$, podczas gdy wpływ na \texttt{Adam}, \texttt{PoNoS} i \texttt{MBCG-DP} nie przekroczył $0{,}31\text{ pp}$.
+    \item \emph{Regularyzacja $L_1$ (FISTA):} operator proksymalny skutecznie generował rzadkość wag ($8{,}47\%$ na MNIST — wzrost $33\times$ przy spadku acc o $0{,}13\text{ pp}$; $15{,}50\%$ na \texttt{California Housing}).
+  \end{itemize}
+  \item \textbf{Przenoszalność do głębokiego RL (DQN vs A2C):} Zaproponowane adaptacje (zamrażanie celów TD podczas backtrackingu, reset historii przy synchronizacji sieci docelowej, granica strumieniowa $N_{\max}$) pozwoliły metodom SLS i sprzężonym nie tylko stabilnie działać w Double DQN, ale wręcz pokonać \texttt{Adam} i \texttt{RMSProp}: \texttt{ArmijoSLS} i \texttt{DLmLBFGS} wygrały na \texttt{CartPole-v1}, a \texttt{MBCG-DP} i \texttt{SCG-Adam} uzyskały najlepsze wyniki na \texttt{MountainCar-v0} oraz \texttt{LunarLander-v3}. Całkowicie odmienny obraz wyłonił się w on-policy A2C, gdzie wysoka wariancja $32$-krokowych rolloutów i brak dolnego ograniczenia straty polityki sprawiły, że wyłącznie metody adaptacyjne pierwszego rzędu (\texttt{RMSProp}, \texttt{Adam}, \texttt{SCG-Adam}) osiągnęły stabilny wzrost zwrotu.
+\end{enumerate}
+
+\section{Podsumowanie wkładu pracy, ograniczeń i kierunków dalszych badań}
+\label{sec:wklad_ograniczenia}
+
+Główny wkład własny niniejszej pracy obejmuje: (i) stworzenie od podstaw spójnej, zweryfikowanej $45$ testami jednostkowymi biblioteki PyTorch \texttt{stoch\_opt} łączącej sześć współczesnych rodzin optymalizatorów z literatury lat 2019--2026; (ii) opracowanie praktycznych adaptacji tych algorytmów do algorytmów Double DQN i A2C; (iii) wykrycie i usunięcie wąskich gardeł wydajnościowych (m.in.\ preloading zbiorów wizyjnych w VRAM GPU dający $30\text{--}60\times$ przyspieszenie na A100 oraz kompresję bufora \texttt{uint8} dla Atari) oraz (iv) dostarczenie wieloosiowej analizy porównawczej wraz ze szczegółowymi badaniami ablacyjnymi.
+
+Do najistotniejszych ograniczeń pracy należą: brak kompatybilności estymatora \texttt{torch.func.vmap} z klasyczną normalizacją paczkową \texttt{BatchNorm} (wymuszający użycie \texttt{GroupNorm}), wrażliwość wariantów opartych na kroku Polaka na nieznajomość niezerowego $f^\star$ w regresji oraz ograniczenia budżetu obliczeniowego (w szczególności w odniesieniu do długich treningów wieloseedowych na grach Atari).
+
+Naturalne kierunki dalszych badań wynikające z uzyskanych obserwacji obejmują:
+\begin{itemize}[leftmargin=0.8cm]
+  \item zastosowanie adaptacyjnej estymacji dolnego kresu $\hat{f}^\star_k$ w \texttt{PoNoS} i \texttt{MBCG-DP} w celu wyeliminowania oscylacji w zadaniach regresyjnych bez interpolacji,
+  \item połączenie lekkiego skalowanego kierunku sprzężonego \texttt{SCG} z mechanizmem ograniczenia zmiany polityki (jak w PPO/TRPO) lub krokami funkcjonalnymi w duchu \emph{Intentional Updates} \cite{sharifnassab2026intentional} w reżimie on-policy RL,
+  \item rozszerzenie ewaluacji GPU (po włączeniu wyników \texttt{Fashion-MNIST}, \texttt{CIFAR-10} i Atari z Google Colab) o większe architektury residualne i zadania sterowania ciągłego (MuJoCo / SAC).
+\end{itemize}

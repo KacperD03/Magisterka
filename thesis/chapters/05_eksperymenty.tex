@@ -1,0 +1,570 @@
+\chapter{Badania eksperymentalne i analiza wyników}
+\label{ch:eksperymenty}
+
+Niniejszy rozdział przedstawia metodykę badań empirycznych oraz szczegółową analizę wyników uzyskanych dla wszystkich zaimplementowanych rodzin optymalizatorów w zadaniach uczenia nadzorowanego i głębokiego uczenia ze wzmacnianiem. Każdy eksperyment został zaprojektowany w taki sposób, aby bezpośrednio odpowiadać na pytania badawcze PB1--PB4 postawione w Rozdziale~\ref{ch:wstep} oraz weryfikować hipotezy H1--H4 sformułowane w Rozdziale~\ref{ch:metody}.
+
+% ============================================================================
+\section{Metodologia badań i środowisko sprzętowe}
+\label{sec:metodologia}
+
+W celu zapewnienia rzetelności, powtarzalności i uczciwości porównania pomiędzy algorytmami o silnie zróżnicowanym koszcie jednostkowym przyjęto cztery zasady metodologiczne:
+\begin{enumerate}[leftmargin=0.8cm]
+  \item \textbf{Powtarzalność wieloziarnowa:} każdy eksperyment główny powtarzany jest na $3$ niezależnych ziarnach generatora liczb losowych (\texttt{seed} $\in \{0, 1, 2\}$), a wyniki raportowane są jako $\text{średnia} \pm \text{odchylenie standardowe}$ (estymator nieobciążony dla $n-1$ stopni swobody). Dla zadań ablacyjnych zastosowano $2$ ziarna (lub $1$ dla siatki wrażliwości na \texttt{lr} obejmującej $25$ konfiguracji).
+  \item \textbf{Trzy komplementarne osie porównawcze:} ocena wyłącznie na osi epok faworyzuje ciężkie metody drugiego rzędu, natomiast ocena wyłącznie na czasie zegarowym zależy od implementacji. Z tego powodu każda krzywa uczenia i każda tabela raportuje równocześnie: (i) liczbę epok (lub kroków interakcji ze środowiskiem RL), (ii) koszt obliczeniowy mierzony liczbą wywołań wyroczni gradientu na pojedynczych przykładach (ang.\ \emph{Incremental First-Order Oracle}, IFO) oraz (iii) rzeczywisty czas zegarowy (\emph{wall-clock time} w sekundach).
+  \item \textbf{Brak równoległej kontencji CPU:} wszystkie przebiegi pomiarowe uruchamiano sekwencyjnie, aby uniknąć zafałszowania pomiarów czasu zegarowego przez współdzielenie rdzeni procesora.
+  \item \textbf{Środowisko sprzętowe i podział CPU / GPU:}
+  \begin{itemize}
+    \item \emph{Środowisko CPU (wyniki pełne w niniejszej wersji):} maszyna wirtualna Linux (Ubuntu 24.04), $2$ rdzenie CPU, $7{,}8$~GB RAM, Python 3.12.16, PyTorch 2.15.0+cpu, Gymnasium 1.4.0. Wykorzystano je do weryfikacji deterministycznej, regresji \texttt{California Housing}, reprodukcji \texttt{LIBSVM} (\texttt{ijcnn1}, \texttt{w8a}), klasyfikacji \texttt{MNIST MLP} (podzbiór $20\,000$ przykładów, $10$ epok), wszystkich trzech ablacji \texttt{MNIST} ($10\,000$ przykładów, $8$ epok) oraz klasycznych środowisk Deep RL (\texttt{CartPole-v1}, \texttt{MountainCar-v0}, \texttt{LunarLander-v3}) i testu weryfikacyjnego Atari.
+    \item \emph{Środowisko GPU (Google Colab Pro -- w trakcie realizacji):} akcelerator NVIDIA A100-SXM4-80GB ($80$~GB VRAM), procesor Intel Xeon @ 2.20~GHz, $167$~GB RAM, PyTorch 2.14.1+cu130 (z preloadingiem tensorów wizyjnych w VRAM). Przeznaczono je do treningu sieci konwolucyjnych (\texttt{Fashion-MNIST SmallCNN}, \texttt{CIFAR-10 SmallCNN}), pełnego $50$-epokowego biegu \texttt{MNIST} ($60\,000$ przykładów) oraz $400$-tysięcznych przebiegów gier Atari (\texttt{ALE/Pong-v5}, \texttt{ALE/Breakout-v5}). Sekcje oczekujące na transfer gotowych tabel i wykresów GPU oznaczono w tekście wyraźnymi ramkami.
+  \end{itemize}
+\end{enumerate}
+
+Pełne zestawienie użytych hiperparametrów każdego optymalizatora w poszczególnych blokach eksperymentalnych zamieszczono w Załączniku~\ref{app:hiperparametry}.
+
+% ============================================================================
+\section{Reprodukcja artykułu bazowego Zhanga i Li (2025)}
+\label{sec:reprodukcja_zhang_li}
+
+Pierwszy blok badań służy empirycznej weryfikacji zgodności implementacji \texttt{Prox-DLmLBFGS} (oraz porównaniu jej z pozostałymi badanymi metodami) na problemach z Sekcji~5.1 i~5.2 artykułu bazowego \cite{zhang2025proxdlsqn}.
+
+\subsection{Klasyfikacja binarna LIBSVM (\texttt{ijcnn1}, \texttt{w8a}): strata wypukła i niewypukła}
+\label{subsec:exp_libsvm}
+
+Zgodnie z Sekcją~5.1 pracy \cite{zhang2025proxdlsqn}, dla zbiorów binarnych z repozytorium LIBSVM o etykietach $b_i \in \{-1, +1\}$ rozważono liniowy model bez wyrazu wolnego ($z_i = a_i^\top x$, inicjalizacja $x_0 = 0$) z regularyzacją proksymalną $L_1$ o współczynniku $\lambda = 0{,}01 / N$ (dla \texttt{Prox-DLmLBFGS}) oraz dwiema funkcjami straty:
+\begin{align}
+  f_{\text{sig}}(x) &= \frac{1}{N} \sum_{i=1}^{N} \big(1 - \tanh(b_i \, a_i^\top x)\big) && \text{(strata niewypukła, równ.\ 5.1 w \cite{zhang2025proxdlsqn})}, \label{eq:loss_sig} \\
+  f_{\text{log}}(x) &= \frac{1}{N} \sum_{i=1}^{N} \log\!\big(1 + \exp(-b_i \, a_i^\top x)\big) && \text{(strata wypukła, równ.\ 5.2 w \cite{zhang2025proxdlsqn})}. \label{eq:loss_log}
+\end{align}
+Zbadano dwa rzeczywiste zbiory: \texttt{ijcnn1} ($N_{\text{tr}} = 49\,990$, $N_{\text{te}} = 91\,701$, $d = 22$, udział klasy większościowej $90{,}5\%$) oraz \texttt{w8a} ($N_{\text{tr}} = 49\,749$, $N_{\text{te}} = 14\,951$, $d = 300$, rzadkie cechy binarne). Wszystkie 9 metod uruchomiono na 10 epokach z paczką bazową $b = 128$ (łącznie $108$ przebiegów). Wyniki zagregowane prezentują Tabele~\ref{tab:libsvm_ijcnn1} oraz~\ref{tab:libsvm_w8a}, a krzywe 3-osiowe ilustrują Rysunki~\ref{fig:libsvm_ijcnn1_log}--\ref{fig:libsvm_w8a_sig}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki na zbiorze LIBSVM \texttt{ijcnn1} ($N_{\text{tr}}=49\,990$, $d=22$, 10 epok, 3 seedy, $\text{średnia} \pm \text{odch.\ std.}$).}
+  \label{tab:libsvm_ijcnn1}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llccccc@{}}
+    \toprule
+    \textbf{Strata} & \textbf{Optymalizator} & \textbf{Train loss} & \textbf{Test loss} & \textbf{Test acc (końc.)} & \textbf{Best test acc} & \textbf{Czas [s]} \\
+    \midrule
+    \multirow{9}{*}{\rotatebox{90}{\texttt{logistic} (wyp.)}}
+      & \texttt{SGD+Mom} & $0{,}1840 \pm 0{,}0005$ & $0{,}2120 \pm 0{,}0003$ & $0{,}9208 \pm 0{,}0004$ & $0{,}9210 \pm 0{,}0001$ & $\mathbf{2{,}45 \pm 0{,}08}$ \\
+      & \texttt{Adam} & $0{,}1845 \pm 0{,}0007$ & $0{,}2119 \pm 0{,}0009$ & $0{,}9211 \pm 0{,}0007$ & $0{,}9213 \pm 0{,}0004$ & $2{,}72 \pm 0{,}03$ \\
+      & \texttt{Prox-DLmLBFGS} & $0{,}1911 \pm 0{,}0015$ & $0{,}2205 \pm 0{,}0043$ & $\mathbf{0{,}9216 \pm 0{,}0018}$ & $\mathbf{0{,}9280 \pm 0{,}0000}$ & $25{,}13 \pm 0{,}11$ \\
+      & \texttt{DLmLBFGS} & $0{,}1927 \pm 0{,}0026$ & $0{,}2202 \pm 0{,}0049$ & $0{,}9198 \pm 0{,}0038$ & $0{,}9259 \pm 0{,}0001$ & $7{,}21 \pm 0{,}26$ \\
+      & \texttt{PoNoS} & $0{,}1842 \pm 0{,}0004$ & $\mathbf{0{,}2110 \pm 0{,}0018}$ & $0{,}9207 \pm 0{,}0008$ & $0{,}9230 \pm 0{,}0001$ & $3{,}22 \pm 0{,}06$ \\
+      & \texttt{ArmijoSLS} & $0{,}1866 \pm 0{,}0001$ & $0{,}2154 \pm 0{,}0004$ & $0{,}9163 \pm 0{,}0002$ & $0{,}9163 \pm 0{,}0002$ & $3{,}32 \pm 0{,}09$ \\
+      & \texttt{MBCG-DP (FR)} & $0{,}2225 \pm 0{,}0095$ & $0{,}2705 \pm 0{,}0284$ & $0{,}9026 \pm 0{,}0178$ & $0{,}9235 \pm 0{,}0000$ & $11{,}42 \pm 0{,}35$ \\
+      & \texttt{mL-BFGS} & $0{,}1867 \pm 0{,}0001$ & $0{,}2132 \pm 0{,}0049$ & $0{,}9200 \pm 0{,}0013$ & $0{,}9245 \pm 0{,}0009$ & $3{,}71 \pm 0{,}06$ \\
+      & \texttt{SCG-Adam} & $0{,}1856 \pm 0{,}0004$ & $0{,}2165 \pm 0{,}0011$ & $0{,}9173 \pm 0{,}0005$ & $0{,}9173 \pm 0{,}0004$ & $2{,}73 \pm 0{,}13$ \\
+    \midrule
+    \multirow{9}{*}{\rotatebox{90}{\texttt{sigmoid} (niewyp.)}}
+      & \texttt{SGD+Mom} & $0{,}1942 \pm 0{,}0000$ & $0{,}1901 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $\mathbf{2{,}46 \pm 0{,}09}$ \\
+      & \texttt{Adam} & $\mathbf{0{,}1309 \pm 0{,}0001}$ & $\mathbf{0{,}1401 \pm 0{,}0018}$ & $\mathbf{0{,}9375 \pm 0{,}0004}$ & $\mathbf{0{,}9375 \pm 0{,}0004}$ & $2{,}70 \pm 0{,}02$ \\
+      & \texttt{Prox-DLmLBFGS} & $0{,}1942 \pm 0{,}0000$ & $0{,}1900 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $26{,}00 \pm 0{,}38$ \\
+      & \texttt{DLmLBFGS} & $0{,}1942 \pm 0{,}0000$ & $0{,}1900 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $9{,}91 \pm 0{,}12$ \\
+      & \texttt{PoNoS} & $0{,}1942 \pm 0{,}0000$ & $0{,}1900 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $3{,}57 \pm 0{,}20$ \\
+      & \texttt{ArmijoSLS} & $0{,}1946 \pm 0{,}0000$ & $0{,}1904 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $3{,}50 \pm 0{,}06$ \\
+      & \texttt{MBCG-DP (FR)} & $0{,}1942 \pm 0{,}0000$ & $0{,}1900 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $11{,}45 \pm 0{,}07$ \\
+      & \texttt{mL-BFGS} & $0{,}1942 \pm 0{,}0000$ & $0{,}1900 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $0{,}9050 \pm 0{,}0000$ & $3{,}90 \pm 0{,}02$ \\
+      & \texttt{SCG-Adam} & $0{,}1713 \pm 0{,}0066$ & $0{,}1809 \pm 0{,}0051$ & $0{,}9146 \pm 0{,}0047$ & $0{,}9146 \pm 0{,}0047$ & $2{,}73 \pm 0{,}05$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki na zbiorze LIBSVM \texttt{w8a} ($N_{\text{tr}}=49\,749$, $d=300$, 10 epok, 3 seedy, $\text{średnia} \pm \text{odch.\ std.}$). Ze względu na ok.\ $9{,}3\%$ zerowych wektorów cech w \texttt{w8a} i brak wyrazu wolnego w modelu~\eqref{eq:loss_sig}--\eqref{eq:loss_log}, teoretyczny pułap dokładności testowej wynosi ok.\ $90{,}7\%$.}
+  \label{tab:libsvm_w8a}
+  \scriptsize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llccccc@{}}
+    \toprule
+    \textbf{Strata} & \textbf{Optymalizator} & \textbf{Train loss} & \textbf{Test loss} & \textbf{Test acc (końc.)} & \textbf{Best test acc} & \textbf{Czas [s]} \\
+    \midrule
+    \multirow{9}{*}{\rotatebox{90}{\texttt{logistic} (wyp.)}}
+      & \texttt{SGD+Mom} & $0{,}1203 \pm 0{,}0001$ & $0{,}1235 \pm 0{,}0003$ & $0{,}9042 \pm 0{,}0003$ & $0{,}9044 \pm 0{,}0000$ & $\mathbf{2{,}56 \pm 0{,}06}$ \\
+      & \texttt{Adam} & $\mathbf{0{,}1149 \pm 0{,}0016}$ & $\mathbf{0{,}1166 \pm 0{,}0015}$ & $\mathbf{0{,}9063 \pm 0{,}0003}$ & $\mathbf{0{,}9065 \pm 0{,}0002}$ & $3{,}01 \pm 0{,}07$ \\
+      & \texttt{Prox-DLmLBFGS} & $0{,}1206 \pm 0{,}0012$ & $0{,}1244 \pm 0{,}0017$ & $0{,}9050 \pm 0{,}0016$ & $0{,}9062 \pm 0{,}0006$ & $29{,}46 \pm 0{,}11$ \\
+      & \texttt{DLmLBFGS} & $0{,}1234 \pm 0{,}0065$ & $0{,}1252 \pm 0{,}0044$ & $0{,}9042 \pm 0{,}0004$ & $0{,}9053 \pm 0{,}0001$ & $7{,}53 \pm 0{,}16$ \\
+      & \texttt{PoNoS} & $0{,}1186 \pm 0{,}0009$ & $0{,}1212 \pm 0{,}0003$ & $0{,}9044 \pm 0{,}0003$ & $0{,}9047 \pm 0{,}0001$ & $3{,}48 \pm 0{,}06$ \\
+      & \texttt{ArmijoSLS} & $0{,}1328 \pm 0{,}0000$ & $0{,}1354 \pm 0{,}0001$ & $0{,}9016 \pm 0{,}0002$ & $0{,}9016 \pm 0{,}0002$ & $3{,}51 \pm 0{,}11$ \\
+      & \texttt{MBCG-DP (FR)} & $0{,}1469 \pm 0{,}0063$ & $0{,}1538 \pm 0{,}0060$ & $0{,}9004 \pm 0{,}0036$ & $0{,}9038 \pm 0{,}0003$ & $11{,}99 \pm 0{,}09$ \\
+      & \texttt{mL-BFGS} & $0{,}1210 \pm 0{,}0026$ & $0{,}1227 \pm 0{,}0010$ & $0{,}9040 \pm 0{,}0021$ & $0{,}9053 \pm 0{,}0004$ & $3{,}93 \pm 0{,}08$ \\
+      & \texttt{SCG-Adam} & $0{,}1164 \pm 0{,}0008$ & $0{,}1195 \pm 0{,}0011$ & $0{,}9055 \pm 0{,}0002$ & $0{,}9059 \pm 0{,}0005$ & $2{,}93 \pm 0{,}10$ \\
+    \midrule
+    \multirow{9}{*}{\rotatebox{90}{\texttt{sigmoid} (niewyp.)}}
+      & \texttt{SGD+Mom} & $0{,}1205 \pm 0{,}0005$ & $0{,}1219 \pm 0{,}0006$ & $0{,}9017 \pm 0{,}0001$ & $0{,}9017 \pm 0{,}0001$ & $\mathbf{2{,}72 \pm 0{,}08}$ \\
+      & \texttt{Adam} & $\mathbf{0{,}1093 \pm 0{,}0004}$ & $\mathbf{0{,}1105 \pm 0{,}0005}$ & $\mathbf{0{,}9064 \pm 0{,}0002}$ & $\mathbf{0{,}9064 \pm 0{,}0002}$ & $3{,}08 \pm 0{,}14$ \\
+      & \texttt{Prox-DLmLBFGS} & $0{,}1136 \pm 0{,}0015$ & $0{,}1151 \pm 0{,}0015$ & $0{,}9041 \pm 0{,}0007$ & $0{,}9041 \pm 0{,}0007$ & $29{,}45 \pm 0{,}51$ \\
+      & \texttt{DLmLBFGS} & $0{,}1120 \pm 0{,}0003$ & $0{,}1136 \pm 0{,}0006$ & $0{,}9048 \pm 0{,}0004$ & $0{,}9049 \pm 0{,}0003$ & $7{,}78 \pm 0{,}31$ \\
+      & \texttt{PoNoS} & $0{,}1170 \pm 0{,}0001$ & $0{,}1184 \pm 0{,}0002$ & $0{,}9034 \pm 0{,}0001$ & $0{,}9034 \pm 0{,}0001$ & $3{,}78 \pm 0{,}10$ \\
+      & \texttt{ArmijoSLS} & $0{,}1287 \pm 0{,}0000$ & $0{,}1299 \pm 0{,}0001$ & $0{,}8998 \pm 0{,}0001$ & $0{,}8998 \pm 0{,}0001$ & $3{,}91 \pm 0{,}29$ \\
+      & \texttt{MBCG-DP (FR)} & $0{,}1134 \pm 0{,}0016$ & $0{,}1149 \pm 0{,}0019$ & $0{,}9038 \pm 0{,}0009$ & $0{,}9040 \pm 0{,}0010$ & $12{,}79 \pm 0{,}21$ \\
+      & \texttt{mL-BFGS} & $0{,}1118 \pm 0{,}0003$ & $0{,}1133 \pm 0{,}0004$ & $0{,}9051 \pm 0{,}0003$ & $0{,}9052 \pm 0{,}0003$ & $3{,}99 \pm 0{,}16$ \\
+      & \texttt{SCG-Adam} & $0{,}1177 \pm 0{,}0016$ & $0{,}1195 \pm 0{,}0015$ & $0{,}9061 \pm 0{,}0006$ & $0{,}9061 \pm 0{,}0006$ & $3{,}05 \pm 0{,}10$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_libsvm_ijcnn1_logistic_pm1.pdf}
+  \caption{Porównanie optymalizatorów na zbiorze LIBSVM \texttt{ijcnn1} dla wypukłej straty logistycznej~\eqref{eq:loss_log} w funkcji epok, IFO i czasu zegarowego.}
+  \label{fig:libsvm_ijcnn1_log}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_libsvm_ijcnn1_sigmoid_pm1.pdf}
+  \caption{Porównanie optymalizatorów na zbiorze LIBSVM \texttt{ijcnn1} dla niewypukłej straty sigmoidalnej~\eqref{eq:loss_sig} -- widoczna ucieczka metod adaptacyjnych z płaskiego plateau klasy większościowej.}
+  \label{fig:libsvm_ijcnn1_sig}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_libsvm_w8a_logistic_pm1.pdf}
+  \caption{Porównanie optymalizatorów na zbiorze LIBSVM \texttt{w8a} dla wypukłej straty logistycznej~\eqref{eq:loss_log} na trzech osiach porównawczych.}
+  \label{fig:libsvm_w8a_log}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_libsvm_w8a_sigmoid_pm1.pdf}
+  \caption{Porównanie optymalizatorów na zbiorze LIBSVM \texttt{w8a} dla niewypukłej straty sigmoidalnej~\eqref{eq:loss_sig} w funkcji epok, IFO i czasu zegarowego.}
+  \label{fig:libsvm_w8a_sig}
+\end{figure}
+
+Analiza wyników z Tabel~\ref{tab:libsvm_ijcnn1} i~\ref{tab:libsvm_w8a} ujawnia trzy istotne zjawiska:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{Wypukła klasyfikacja \texttt{ijcnn1}:} \texttt{Prox-DLmLBFGS} osiąga najwyższą dokładność testową ($92{,}16\%$ końcowa, $92{,}80\%$ szczytowa), a tuż za nim plasują się \texttt{DLmLBFGS} ($92{,}59\%$ szczyt.), \texttt{mL-BFGS} ($92{,}45\%$), \texttt{MBCG-DP} ($92{,}35\%$) oraz \texttt{PoNoS} ($92{,}30\%$, z najniższą stratą testową $0{,}2110$). Jednocześnie wyraźnie widać koszt narzutu: \texttt{PoNoS} uzyskuje ten rezultat w $3{,}22$~s (prawie $8\times$ szybciej od \texttt{Prox-DLmLBFGS}: $25{,}13$~s) przy dwukrotnie mniejszym IFO ($499\,900$ vs $1\,251\,200$).
+  \item \textbf{Płaskie plateau na niezbalansowanym \texttt{ijcnn1} ze stratą sigmoidalną:} przy $90{,}5\%$ przewadze jednej klasy nasycenie funkcji $\tanh$ tworzy rozległe, niemal płaskie plateau o stracie $0{,}1942$ i dokładności dokładnie $90{,}50\%$, na którym zatrzymują się wszystkie metody o izotropowym skalowaniu kierunku. Jedynie metody z adaptacyjnym skalowaniem współrzędnościowym (\texttt{Adam}: $93{,}75\%$, \texttt{SCG-Adam}: $91{,}46\%$) skutecznie wzmacniają słabe gradienty cech klasy mniejszościowej i uciekają z plateau.
+  \item \textbf{Wysokowymiarowy, rzadki \texttt{w8a} ($d=300$):} na niewypukłej stracie sigmoidalnej wszystkie zaawansowane metody quasi-Newtonowskie i sprzężone (\texttt{mL-BFGS}: $0{,}1118$, \texttt{DLmLBFGS}: $0{,}1120$, \texttt{MBCG-DP}: $0{,}1134$, \texttt{Prox-DLmLBFGS}: $0{,}1136$) pokonują \texttt{SGD+Mom} ($0{,}1205$) i monotoniczny \texttt{ArmijoSLS} ($0{,}1287$), zbliżając się do \texttt{Adam} ($0{,}1093$, $90{,}64\%$) i \texttt{SCG-Adam} ($90{,}61\%$).
+\end{itemize}
+
+\subsection{Klasyfikacja wieloklasowa \texttt{MNISTSwishMLP} (Sekcja 5.2 Zhanga i Li)}
+\label{subsec:exp_mnist}
+
+Zgodnie z Sekcją~5.2 pracy \cite{zhang2025proxdlsqn}, przetestowano 3-warstwowy perceptron \texttt{MNISTSwishMLP} ($784 \to 128 \to 64 \to 10$, $109\,386$ parametrów) z gładką aktywacją \texttt{Swish} \cite{ramachandran2017swish} i entropią krzyżową (oraz $\lambda = 0{,}01 / N_{\text{tr}}$ dla \texttt{Prox-DLmLBFGS}). W fazie CPU uruchomiono wszystkie $10$ metod na podzbiorze $20\,000$ obrazów treningowych przez $10$ epok (ewaluacja na pełnym zbiorze testowym $10\,000$ obrazów, $3$ seedy). Wyniki zestawiono w Tabeli~\ref{tab:mnist_cpu} i na Rysunku~\ref{fig:mnist_mlp}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki na \texttt{MNISTSwishMLP} (CPU: podzbiór $20\,000$ przykładów, 10 epok, 3 seedy, $\text{średnia} \pm \text{odch.\ std.}$).}
+  \label{tab:mnist_cpu}
+  \scriptsize
+  \setlength{\tabcolsep}{3.8pt}
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Train loss} & \textbf{Test loss} & \textbf{Test acc} & \textbf{IFO} & \textbf{Śr.\ cofnięć} & \textbf{Czas [s]} \\
+    \midrule
+    \texttt{SGD+Mom} (stroj.) & $0{,}0035 \pm 0{,}0010$ & $0{,}1321 \pm 0{,}0026$ & $\mathbf{0{,}9711 \pm 0{,}0001}$ & $200\,000$ & $0{,}00$ & $\mathbf{3{,}67 \pm 0{,}11}$ \\
+    \texttt{Adam} & $0{,}0171 \pm 0{,}0014$ & $0{,}1175 \pm 0{,}0038$ & $0{,}9658 \pm 0{,}0008$ & $200\,000$ & $0{,}00$ & $4{,}43 \pm 0{,}17$ \\
+    \texttt{AdamW} & $0{,}0176 \pm 0{,}0014$ & $0{,}1170 \pm 0{,}0037$ & $0{,}9658 \pm 0{,}0007$ & $200\,000$ & $0{,}00$ & $4{,}40 \pm 0{,}09$ \\
+    \texttt{Prox-DLmLBFGS} & $0{,}0373 \pm 0{,}0020$ & $0{,}1148 \pm 0{,}0049$ & $0{,}9664 \pm 0{,}0017$ & $452\,160$ & $2{,}54$ & $196{,}9 \pm 6{,}6$ \\
+    \texttt{DLmLBFGS} & $0{,}0451 \pm 0{,}0157$ & $0{,}1219 \pm 0{,}0110$ & $0{,}9626 \pm 0{,}0033$ & $400\,000$ & $2{,}51$ & $14{,}02 \pm 0{,}20$ \\
+    \texttt{PoNoS} & $0{,}0091 \pm 0{,}0029$ & $0{,}1772 \pm 0{,}0174$ & $0{,}9688 \pm 0{,}0031$ & $200\,000$ & $0{,}16$ & $5{,}69 \pm 0{,}13$ \\
+    \texttt{ArmijoSLS} & $0{,}0129 \pm 0{,}0013$ & $\mathbf{0{,}1117 \pm 0{,}0071}$ & $0{,}9679 \pm 0{,}0016$ & $200\,000$ & $0{,}06$ & $5{,}15 \pm 0{,}17$ \\
+    \texttt{MBCG-DP (FR)} & $\mathbf{0{,}0033 \pm 0{,}0003}$ & $0{,}1350 \pm 0{,}0034$ & $\mathbf{0{,}9697 \pm 0{,}0008}$ & $398\,720$ & $0{,}00$ & $14{,}63 \pm 0{,}34$ \\
+    \texttt{mL-BFGS} & $0{,}3116 \pm 0{,}0502$ & $0{,}5008 \pm 0{,}0599$ & $0{,}9110 \pm 0{,}0040$ & $200\,000$ & $0{,}00$ & $8{,}23 \pm 0{,}20$ \\
+    \texttt{SCG-Adam} & $0{,}0304 \pm 0{,}0019$ & $0{,}1187 \pm 0{,}0027$ & $0{,}9644 \pm 0{,}0006$ & $200\,000$ & $0{,}00$ & $4{,}75 \pm 0{,}04$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_mnist_mlp.pdf}
+  \caption{Krzywe uczenia na \texttt{MNISTSwishMLP} (podzbiór 20k, 10 epok, 3 seedy) na osiach epok, IFO i czasu zegarowego.}
+  \label{fig:mnist_mlp}
+\end{figure}
+
+Wyniki na \texttt{MNISTSwishMLP} stanowią mocne potwierdzenie hipotezy H2:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{Wszystkie cztery metody z przeszukiwaniem w kierunku pokonały \texttt{Adam} i \texttt{AdamW} bez ręcznego strojenia kroku:} \texttt{MBCG-DP} uzyskał najniższą stratę treningową ($0{,}0033$) i najwyższą dokładność wśród metod zaawansowanych ($96{,}97\%$, niemal zrównując się z ręcznie dostrojonym \texttt{SGD+Mom} $97{,}11\%$) przy zerowej liczbie cofnięć; \texttt{PoNoS} osiągnął $96{,}88\%$ w zaledwie $5{,}69$~s ($1{,}28\times$ czasu \texttt{Adam}), a \texttt{ArmijoSLS} uzyskał najniższą stratę testową ze wszystkich metod ($0{,}1117$) w $5{,}15$~s.
+  \item \textbf{Dokładna kwantyfikacja narzutu FISTA i \texttt{vmap}:} \texttt{Prox-DLmLBFGS} poprawił wynik gładkiego \texttt{DLmLBFGS} ($96{,}64\%$ vs $96{,}26\%$, niższa strata testowa $0{,}1148$), ale na CPU wymagał $196{,}9$~s wobec $14{,}02$~s dla \texttt{DLmLBFGS} ($14\times$ wolniej) i $4{,}43$~s dla \texttt{Adam} ($44\times$ wolniej) ze względu na $15$ iteracji FISTA na wektorze $109\,386$ wag oraz test wariancji \texttt{vmap} w każdym kroku.
+  \item \textbf{Wrażliwość \texttt{mL-BFGS} na parametry tłumienia:} przy $\text{lr} = 0{,}05$ i $\sigma_L = 0{,}1$ efektywny krok przekraczał próg stabilności, obniżając dokładność do $91{,}10\%$ (jak pokazano w ablacji w Podrozdziale~\ref{subsec:exp_ablations}, zmniejszenie \texttt{lr} do $0{,}01$ natychmiast stabilizuje \texttt{mL-BFGS}).
+\end{itemize}
+
+\begin{todoGPUbox}[Sekcja przygotowana na wyniki GPU (Google Colab) -- Pełny MNIST 60k $\times$ 50 epok]
+Po zakończeniu obliczeń z Komórki~4 notatnika \texttt{notebooks/run\_on\_gpu\_colab.ipynb} w tym miejscu zostanie wstawiona Tabela~\ref{tab:mnist_gpu_placeholder} (pełny zbiór $60\,000$ przykładów, $50$ epok, $3$ seedy na NVIDIA A100) wraz z aktualizacją wykresu \texttt{ch5\_mnist\_mlp.pdf} oraz analizą skali przyspieszenia FISTA i \texttt{vmap} na GPU względem CPU.
+\end{todoGPUbox}
+
+\begin{table}[htbp]
+  \centering
+  \caption{[DO UZUPEŁNIENIA Z GPU] Wyniki na pełnym zbiorze \texttt{MNISTSwishMLP} ($60\,000$ przykładów, 50 epok, 3 seedy, NVIDIA A100).}
+  \label{tab:mnist_gpu_placeholder}
+  \scriptsize
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Train loss} & \textbf{Test loss} & \textbf{Test acc} & \textbf{IFO} & \textbf{Czas GPU [s]} \\
+    \midrule
+    \texttt{SGD+Mom} / \texttt{Adam} / \texttt{AdamW} & \multicolumn{5}{c}{\textit{[Dane z Google Colab zostaną uzupełnione po dostarczeniu pliku \textup{\texttt{mnist/summary.md}}]}} \\
+    \texttt{Prox-DLmLBFGS} / \texttt{DLmLBFGS} & \multicolumn{5}{c}{\textit{[Dane z Google Colab]}} \\
+    \texttt{PoNoS} / \texttt{ArmijoSLS} / \texttt{MBCG-DP} & \multicolumn{5}{c}{\textit{[Dane z Google Colab]}} \\
+    \texttt{mL-BFGS} / \texttt{SCG-Adam} & \multicolumn{5}{c}{\textit{[Dane z Google Colab]}} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Ewaluacja w uczeniu nadzorowanym i badania ablacyjne}
+\label{sec:exp_supervised}
+
+\subsection{Regresja nieliniowa: \texttt{California Housing} (przypadek bez interpolacji)}
+\label{subsec:exp_regression}
+
+W celu zbadania zachowania metod na zadaniu z nieusuwalnym szumem obserwacji (gdzie optymalna strata $f^\star > 0$ narusza założenie interpolacji) przeprowadzono eksperyment regresyjny na zbiorze \texttt{California Housing} ($20\,640$ próbek, $8$ cech standaryzowanych, podział 80/20, sieć \texttt{RegressionMLP} $8 \to 64 \to 64 \to 1$ z aktywacją \texttt{Swish}, strata MSE, 20 epok, $b=128$, $\lambda = 10^{-4}$ dla \texttt{Prox-DLmLBFGS}). Wyniki przedstawia Tabela~\ref{tab:regression_housing} oraz Rysunek~\ref{fig:regression_housing}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki regresji nieliniowej na zbiorze \texttt{California Housing} (\texttt{RegressionMLP}, 20 epok, 3 seedy, $\text{średnia} \pm \text{odch.\ std.}$).}
+  \label{tab:regression_housing}
+  \scriptsize
+  \setlength{\tabcolsep}{3.5pt}
+  \begin{tabular}{@{}lcccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Train MSE} & \textbf{Test MSE (końc.)} & \textbf{Best Test MSE} & \textbf{Rzadkość wag} & \textbf{IFO} & \textbf{Czas [s]} \\
+    \midrule
+    \texttt{SGD+Mom} & $0{,}2625 \pm 0{,}0015$ & $0{,}2635 \pm 0{,}0040$ & $0{,}2634 \pm 0{,}0038$ & $0{,}10\%$ & $330\,240$ & $\mathbf{9{,}23 \pm 0{,}18}$ \\
+    \texttt{Adam} & $0{,}2566 \pm 0{,}0010$ & $0{,}2591 \pm 0{,}0025$ & $0{,}2591 \pm 0{,}0026$ & $0{,}03\%$ & $330\,240$ & $9{,}87 \pm 0{,}16$ \\
+    \texttt{AdamW} & $0{,}2567 \pm 0{,}0010$ & $0{,}2592 \pm 0{,}0025$ & $0{,}2591 \pm 0{,}0026$ & $0{,}05\%$ & $330\,240$ & $10{,}37 \pm 0{,}23$ \\
+    \texttt{Prox-DLmLBFGS} & $0{,}2934 \pm 0{,}0035$ & $0{,}2715 \pm 0{,}0054$ & $0{,}2665 \pm 0{,}0041$ & $\mathbf{15{,}50\%}$ & $825\,600$ & $57{,}02 \pm 1{,}05$ \\
+    \texttt{DLmLBFGS} & $0{,}2667 \pm 0{,}0056$ & $0{,}2681 \pm 0{,}0069$ & $0{,}2640 \pm 0{,}0025$ & $0{,}08\%$ & $660\,480$ & $16{,}01 \pm 0{,}18$ \\
+    \texttt{PoNoS} & $0{,}2939 \pm 0{,}0453$ & $0{,}2979 \pm 0{,}0411$ & $0{,}2593 \pm 0{,}0166$ & $0{,}06\%$ & $330\,240$ & $11{,}80 \pm 0{,}37$ \\
+    \texttt{ArmijoSLS} & $\mathbf{0{,}2501 \pm 0{,}0015}$ & $\mathbf{0{,}2548 \pm 0{,}0016}$ & $\mathbf{0{,}2541 \pm 0{,}0017}$ & $0{,}08\%$ & $330\,240$ & $10{,}35 \pm 0{,}22$ \\
+    \texttt{MBCG-DP (FR)} & $0{,}3436 \pm 0{,}0553$ & $0{,}3548 \pm 0{,}0406$ & $0{,}3080 \pm 0{,}0174$ & $0{,}01\%$ & $659\,200$ & $18{,}07 \pm 1{,}05$ \\
+    \texttt{mL-BFGS} & $0{,}2932 \pm 0{,}0346$ & $0{,}2975 \pm 0{,}0400$ & $0{,}2696 \pm 0{,}0053$ & $0{,}10\%$ & $330\,240$ & $10{,}80 \pm 0{,}41$ \\
+    \texttt{SCG-Adam} & $0{,}2597 \pm 0{,}0012$ & $0{,}2619 \pm 0{,}0044$ & $0{,}2619 \pm 0{,}0044$ & $0{,}05\%$ & $330\,240$ & $10{,}40 \pm 0{,}10$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_regression_housing.pdf}
+  \caption{Krzywe straty treningowej i błędu testowego MSE na zbiorze \texttt{California Housing} (\texttt{RegressionMLP}, 20 epok, 3 seedy).}
+  \label{fig:regression_housing}
+\end{figure}
+
+Eksperyment regresyjny dostarczył jednego z najciekawszych, nieoczywistych wniosków całej pracy:
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{Zwycięstwo monotonicznego \texttt{ArmijoSLS} nad \texttt{Adam} i \texttt{PoNoS}:} \texttt{ArmijoSLS} osiągnął zdecydowanie najniższy błąd testowy ($\text{MSE} = 0{,}2548 \pm 0{,}0016$, szczyt $0{,}2541$) przy czasie zaledwie $10{,}35$~s (porównywalnym z \texttt{Adam}: $9{,}87$~s, $\text{MSE} = 0{,}2591$) oraz śladowej liczbie cofnięć ($0{,}047$).
+  \item \textbf{Empiryczny dowód załamania kroku Polaka przy $f^\star > 0$:} zarówno \texttt{PoNoS} (szczyt $0{,}2593$, ale końcowe $0{,}2979 \pm 0{,}0411$), jak i \texttt{MBCG-DP} ($0{,}3548 \pm 0{,}0406$) wykazują na Rysunku~\ref{fig:regression_housing} wyraźne, silne oscylacje wokół poziomu nieusuwalnego szumu $\text{MSE} \approx 0{,}25$. Wynika to bezpośrednio ze wzorów~\eqref{eq:ponos_polyak} i~\eqref{eq:mbcg_sps}: gdy $f^\star = 0$ jest zaniżone względem rzeczywistego minimum $f^\star \approx 0{,}24$, krok Polaka/SPS pozostaje sztucznie zawyżony ($\bar{\alpha} \in [1{,}00;\, 1{,}35]$), a niemonotoniczna średnia Zhanga--Hagera akceptuje skoki straty w górę. W zadaniach regresyjnych bez interpolacji bezpieczniejszy okazuje się zatem monotoniczny \texttt{ArmijoSLS}.
+  \item \textbf{Skuteczność $L_1$ w \texttt{Prox-DLmLBFGS} oraz rola przycinania w \texttt{mL-BFGS}:} \texttt{Prox-DLmLBFGS} wyzerował (poniżej progu $10^{-4}$) aż $\mathbf{15{,}50\% \pm 2{,}40\%}$ wag sieci przy niewielkim wzroście błędu testowego ($0{,}2715$). Ponadto w testach wstępnych na tym zadaniu zaobserwowano, że \texttt{mL-BFGS} z $\sigma_L = 0{,}01$ bez ograniczenia normy kroku potrafił wzmacniać kierunek aż $100\times$ i rozbiegać do \texttt{NaN}; wprowadzenie $\sigma_L = 0{,}1$ oraz \texttt{max\_step\_norm=10.0} całkowicie ustabilizowało metodę.
+\end{itemize}
+
+\subsection{Badania ablacyjne na \texttt{MNIST MLP}}
+\label{subsec:exp_ablations}
+
+W celu precyzyjnego przetestowania pytań PB1 i PB3 przeprowadzono trzy ukierunkowane badania ablacyjne na podzbiorze $10\,000$ przykładów MNIST ($8$ epok, $b=128$).
+
+\subsubsection{(a) Wrażliwość na początkową długość kroku (\texttt{lr} / \texttt{alpha\_init})}
+Zbadano pięć wartości początkowego kroku rozpiętych na blisko cztery rzędy wielkości: $\{10^{-3}, 10^{-2}, 10^{-1}, 1{,}0, 5{,}0\}$ (dla \texttt{PoNoS} i \texttt{MBCG-DP} sterowano górnym limitem $\eta_{\max}/\alpha_{\max} = \max(\text{lr}, 0{,}1)$, a dla \texttt{DLmLBFGS} parametrem $\alpha_{\text{init}}$). Rysunek~\ref{fig:ablation_lr} oraz Tabela~\ref{tab:ablation_lr} w pełni potwierdzają hipotezę H1: \texttt{Adam} załamuje się do poziomu losowego zgadywania ($10{,}28\%$) już przy $\text{lr} = 0{,}1$, a \texttt{SGD+Mom} rozbiega do \texttt{NaN} od $\text{lr} = 1{,}0$. W tym samym zakresie wszystkie trzy metody SLS utrzymują wysoką dokładność aż do wartości $5{,}0$ (\texttt{MBCG-DP}: $95{,}14\%\text{--}95{,}53\%$, \texttt{PoNoS}: $92{,}98\%\text{--}95{,}18\%$, \texttt{DLmLBFGS}: $87{,}78\%\text{--}94{,}06\%$).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ablacja (a): dokładność testowa na MNIST MLP w funkcji początkowej długości kroku (\texttt{lr} / \texttt{alpha\_init} / $\eta_{\max}$, 10k przykładów, 8 epok).}
+  \label{tab:ablation_lr}
+  \small
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & $10^{-3}$ & $10^{-2}$ & $10^{-1}$ & $1{,}0$ & $5{,}0$ \\
+    \midrule
+    \texttt{SGD+Mom} & $0{,}8759$ & $0{,}9383$ & $0{,}9504$ & $0{,}0980$ (\texttt{NaN}) & $0{,}0980$ (\texttt{NaN}) \\
+    \texttt{Adam} & $0{,}9394$ & $0{,}9284$ & $0{,}1028$ & $0{,}1028$ & $0{,}1422$ \\
+    \texttt{PoNoS} & $0{,}9298$ & $0{,}9298$ & $0{,}9298$ & $0{,}9510$ & $0{,}9518$ \\
+    \texttt{MBCG-DP (FR)} & $\mathbf{0{,}9514}$ & $\mathbf{0{,}9514}$ & $\mathbf{0{,}9514}$ & $\mathbf{0{,}9552}$ & $\mathbf{0{,}9553}$ \\
+    \texttt{DLmLBFGS} & $0{,}8778$ & $0{,}9226$ & $0{,}8922$ & $0{,}9395$ & $0{,}9406$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.82\textwidth]{ch5_ablation_lr_sensitivity.pdf}
+  \caption{Ablacja wrażliwości na początkowy współczynnik uczenia na MNIST MLP: załamanie \texttt{Adam} i \texttt{SGD+Mom} wobec pełnej stabilności \texttt{MBCG-DP}, \texttt{PoNoS} i \texttt{DLmLBFGS}.}
+  \label{fig:ablation_lr}
+\end{figure}
+
+\subsubsection{(b) Wpływ gładkości funkcji aktywacji: \texttt{Swish} względem \texttt{ReLU}}
+Porównano pięć metod na identycznej architekturze z gładką aktywacją \texttt{Swish} ($C^\infty$) oraz kawałkami liniową, nieróżniczkowalną w zerze aktywacją \texttt{ReLU} ($2$ seedy). Jak pokazują Tabela~\ref{tab:ablation_swish_l1} oraz Rysunek~\ref{fig:ablation_swish}, spadek dokładności po przejściu na \texttt{ReLU} jest silnie zróżnicowany w zależności od rzędu metody: dla metod quasi-Newtonowskich wynosi aż $\mathbf{-2{,}23\text{ pp}}$ w \texttt{DLmLBFGS} ($94{,}42\% \to 92{,}19\%$) oraz $\mathbf{-1{,}59\text{ pp}}$ w \texttt{mL-BFGS} ($92{,}92\% \to 91{,}33\%$), podczas gdy dla \texttt{Adam} ($-0{,}31\text{ pp}$), \texttt{PoNoS} ($-0{,}31\text{ pp}$) i \texttt{MBCG-DP} ($-0{,}23\text{ pp}$) jest śladowy. Potwierdza to wprost hipotezę H3 oraz założenie $L$-gładkości wymagane przez równanie siecznej L-BFGS w \cite{zhang2025proxdlsqn,niu2023mlbfgs}.
+
+\subsubsection{(c) Regularyzacja proksymalna $L_1$ (FISTA) względem wariantu gładkiego}
+Dla \texttt{Prox-DLmLBFGS} zbadano wpływ współczynnika $\lambda \in \{0,\; 10^{-5},\; 10^{-4}\}$ (Tabela~\ref{tab:ablation_swish_l1}, Rysunek~\ref{fig:ablation_l1}). Zwiększenie $\lambda$ do $10^{-4}$ spowodowało \textbf{33-krotny wzrost rzadkości wag} (z $0{,}26\%$ do $8{,}47\% \pm 2{,}05\%$ wag spełniających $|w| < 10^{-4}$) przy niemal niezauważalnym spadku dokładności testowej ($94{,}42\% \to 94{,}29\%$, czyli jedynie $-0{,}13\text{ pp}$). Ceną rozwiązania podproblemu FISTA i estymacji wariancji na CPU jest jednak blisko $13{,}5$-krotny wzrost czasu obliczeń ($78{,}04$~s wobec $5{,}80$~s dla gładkiego \texttt{DLmLBFGS}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Ablacje (b) \texttt{Swish} vs \texttt{ReLU} oraz (c) regularyzacja proksymalna $L_1$ metodą FISTA na MNIST MLP (10k przykładów, 8 epok, 2 seedy).}
+  \label{tab:ablation_swish_l1}
+  \scriptsize
+  \begin{tabular}{@{}llcccc@{}}
+    \toprule
+    \textbf{Ablacja} & \textbf{Konfiguracja} & \textbf{Train loss} & \textbf{Test acc} & \textbf{Rzadkość wag} & \textbf{Czas [s]} \\
+    \midrule
+    \multirow{5}{*}{\texttt{Swish}}
+      & \texttt{Adam} & $0{,}0611 \pm 0{,}0146$ & $0{,}9425 \pm 0{,}0044$ & $0{,}21\%$ & $1{,}87 \pm 0{,}01$ \\
+      & \texttt{DLmLBFGS} & $0{,}0943 \pm 0{,}0126$ & $0{,}9442 \pm 0{,}0051$ & $0{,}26\%$ & $5{,}50 \pm 0{,}10$ \\
+      & \texttt{mL-BFGS} ($\text{lr}=0{,}01$) & $0{,}1614 \pm 0{,}0445$ & $0{,}9292 \pm 0{,}0111$ & $0{,}24\%$ & $3{,}11 \pm 0{,}23$ \\
+      & \texttt{PoNoS} & $0{,}0505 \pm 0{,}0062$ & $0{,}9456 \pm 0{,}0018$ & $0{,}21\%$ & $2{,}47 \pm 0{,}04$ \\
+      & \texttt{MBCG-DP (FR)} & $0{,}0067 \pm 0{,}0004$ & $\mathbf{0{,}9573 \pm 0{,}0027}$ & $0{,}22\%$ & $5{,}79 \pm 0{,}24$ \\
+    \midrule
+    \multirow{5}{*}{\texttt{ReLU}}
+      & \texttt{Adam} & $0{,}0736 \pm 0{,}0215$ & $0{,}9394 \pm 0{,}0057$ & $0{,}22\%$ & $1{,}76 \pm 0{,}00$ \\
+      & \texttt{DLmLBFGS} & $0{,}2133 \pm 0{,}0186$ & $0{,}9219 \pm 0{,}0069$ & $0{,}26\%$ & $5{,}52 \pm 0{,}15$ \\
+      & \texttt{mL-BFGS} ($\text{lr}=0{,}01$) & $0{,}2293 \pm 0{,}0215$ & $0{,}9133 \pm 0{,}0076$ & $0{,}24\%$ & $2{,}99 \pm 0{,}03$ \\
+      & \texttt{PoNoS} & $0{,}0628 \pm 0{,}0188$ & $0{,}9425 \pm 0{,}0064$ & $0{,}22\%$ & $2{,}53 \pm 0{,}14$ \\
+      & \texttt{MBCG-DP (FR)} & $0{,}0071 \pm 0{,}0005$ & $\mathbf{0{,}9550 \pm 0{,}0010}$ & $0{,}25\%$ & $5{,}88 \pm 0{,}01$ \\
+    \midrule
+    \multirow{3}{*}{$L_1$ (FISTA)}
+      & $\lambda = 0$ (\texttt{DLmLBFGS}) & $0{,}0943 \pm 0{,}0126$ & $0{,}9442 \pm 0{,}0051$ & $0{,}26\% \pm 0{,}02\%$ & $5{,}80 \pm 0{,}16$ \\
+      & $\lambda = 10^{-5}$ (\texttt{Prox-DLmLBFGS}) & $0{,}1156 \pm 0{,}0174$ & $0{,}9430 \pm 0{,}0033$ & $0{,}54\% \pm 0{,}03\%$ & $80{,}00 \pm 0{,}63$ \\
+      & $\lambda = 10^{-4}$ (\texttt{Prox-DLmLBFGS}) & $0{,}2953 \pm 0{,}0207$ & $0{,}9429 \pm 0{,}0025$ & $\mathbf{8{,}47\% \pm 2{,}05\%}$ & $78{,}04 \pm 0{,}74$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.80\textwidth]{ch5_ablation_swish_vs_relu.pdf}
+  \caption{Ablacja wpływu gładkości funkcji aktywacji (\texttt{Swish} vs \texttt{ReLU}) na dokładność testową wybranych metod (MNIST MLP, 2 seedy).}
+  \label{fig:ablation_swish}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth]{ch5_ablation_l1_prox.pdf}
+  \caption{Ablacja regularyzacji proksymalnej $L_1$ metodą FISTA: stabilność dokładności testowej przy 33-krotnym wzroście rzadkości wag dla $\lambda = 10^{-4}$.}
+  \label{fig:ablation_l1}
+\end{figure}
+
+\subsection{Skalowalność w sieciach konwolucyjnych: \texttt{Fashion-MNIST} i \texttt{CIFAR-10} (\texttt{SmallCNN})}
+\label{subsec:exp_cnn_gpu}
+
+Aby ocenić skalowanie badanych metod z płaskich architektur MLP na głębsze sieci splotowe, zaprojektowano eksperyment na architekturze \texttt{SmallCNN} (3 warstwy splotowe z \texttt{GroupNorm} i \texttt{Swish}, poolingiem adaptacyjnym oraz dwiema warstwami gęstymi) dla zbiorów \texttt{Fashion-MNIST} ($60\,000$ obrazów $28\times 28$, $20$ epok) oraz \texttt{CIFAR-10} ($50\,000$ obrazów RGB $32\times 32$, $25$ epok), porównujący $9$ metod (\texttt{SGD+Mom}, \texttt{Adam}, \texttt{AdamW}, \texttt{PoNoS}, \texttt{ArmijoSLS}, \texttt{MBCG-DP}, \texttt{mL-BFGS} w wariancie dwublokowym \texttt{num\_blocks=2}, \texttt{SCG-Adam} oraz \texttt{DLmLBFGS}) na $3$ seedach w środowisku GPU NVIDIA A100-SXM4-80GB.
+
+\begin{todoGPUbox}[Sekcja przygotowana na wyniki GPU (Google Colab) -- Fashion-MNIST i CIFAR-10 SmallCNN]
+W niniejszej wersji pracy eksperymenty \texttt{fashion\_cnn} oraz \texttt{cifar10\_cnn} oczekują na dostarczenie końcowych plików \texttt{summary.md} oraz wykresów \texttt{ch5\_fashion\_mnist\_cnn.pdf} i \texttt{ch5\_cifar10\_cnn.pdf} z notatnika \texttt{notebooks/run\_on\_gpu\_colab.ipynb} (po zastosowaniu optymalizacji preloadingu w VRAM GPU). Po dostarczeniu plików poniższe Tabele~\ref{tab:fashion_cnn_placeholder}--\ref{tab:cifar10_cnn_placeholder} zostaną wypełnione dokładnymi pomiarami wraz z ich analizą na osiach epok, IFO i czasu GPU.
+\end{todoGPUbox}
+
+\begin{table}[htbp]
+  \centering
+  \caption{[DO UZUPEŁNIENIA Z GPU] Wyniki na \texttt{Fashion-MNIST} (\texttt{SmallCNN} z \texttt{GroupNorm}, 20 epok, 3 seedy, NVIDIA A100).}
+  \label{tab:fashion_cnn_placeholder}
+  \scriptsize
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Train loss} & \textbf{Test loss} & \textbf{Test acc} & \textbf{IFO} & \textbf{Czas GPU [s]} \\
+    \midrule
+    \texttt{SGD+Mom} / \texttt{Adam} / \texttt{AdamW} & \multicolumn{5}{c}{\textit{[Dane z Google Colab zostaną uzupełnione z \textup{\texttt{fashion\_cnn/summary.md}}]}} \\
+    \texttt{PoNoS} / \texttt{ArmijoSLS} / \texttt{MBCG-DP} & \multicolumn{5}{c}{\textit{[Dane z Google Colab]}} \\
+    \texttt{mL-BFGS} / \texttt{SCG-Adam} / \texttt{DLmLBFGS} & \multicolumn{5}{c}{\textit{[Dane z Google Colab]}} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{[DO UZUPEŁNIENIA Z GPU] Wyniki na \texttt{CIFAR-10} (\texttt{SmallCNN} z \texttt{GroupNorm}, 25 epok, 3 seedy, NVIDIA A100).}
+  \label{tab:cifar10_cnn_placeholder}
+  \scriptsize
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Train loss} & \textbf{Test loss} & \textbf{Test acc} & \textbf{IFO} & \textbf{Czas GPU [s]} \\
+    \midrule
+    \texttt{SGD+Mom} / \texttt{Adam} / \texttt{AdamW} & \multicolumn{5}{c}{\textit{[Dane z Google Colab zostaną uzupełnione z \textup{\texttt{cifar10\_cnn/summary.md}}]}} \\
+    \texttt{PoNoS} / \texttt{ArmijoSLS} / \texttt{MBCG-DP} & \multicolumn{5}{c}{\textit{[Dane z Google Colab]}} \\
+    \texttt{mL-BFGS} / \texttt{SCG-Adam} / \texttt{DLmLBFGS} & \multicolumn{5}{c}{\textit{[Dane z Google Colab]}} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Ewaluacja w uczeniu ze wzmacnianiem -- środowiska klasyczne (Gymnasium)}
+\label{sec:exp_rl_classic}
+
+W tej części badań zweryfikowano skuteczność autorskich adaptacji opisanych w Podrozdziale~\ref{sec:adaptacja_rl} w trzech środowiskach sterowania z biblioteki Gymnasium \cite{towers2024gymnasium} o rosnącym poziomie trudności: \texttt{CartPole-v1} (DQN oraz A2C), \texttt{MountainCar-v0} (rzadka nagroda ze wspomaganiem energii w Double DQN) oraz \texttt{LunarLander-v3} (ciągła fizyka Box2D, 8-wymiarowy stan, 4 akcje w Double DQN). Jako główne miary jakości przyjęto średni zwrot z ostatniej ćwiartki epizodów (\texttt{mean\_last\_return}) oraz najwyższą średnią kroczącą z 10 kolejnych epizodów (\texttt{best\_ma10\_return}), raportowane wyłącznie na prawdziwej, niemodyfikowanej nagrodzie środowiska.
+
+\subsection{\texttt{CartPole-v1}: kluczowy kontrast między off-policy DQN a on-policy A2C}
+\label{subsec:exp_cartpole}
+
+Na środowisku \texttt{CartPole-v1} (maksymalny zwrot $500$ pkt, budżet $15\,000$ kroków środowiska, 3 seedy) porównano $9$ metod w Double DQN (Tabela~\ref{tab:rl_cartpole_dqn}, Rysunek~\ref{fig:rl_cartpole_dqn}) oraz $7$ metod w on-policy A2C z GAE (Tabela~\ref{tab:rl_cartpole_a2c}, Rysunek~\ref{fig:rl_cartpole_a2c}).
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki Double DQN na środowisku \texttt{CartPole-v1} (15\,000 kroków, 3 seedy, $\text{średnia} \pm \text{odch.\ std.}$).}
+  \label{tab:rl_cartpole_dqn}
+  \scriptsize
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Epizody} & \textbf{Końcowy zwrot} & \textbf{Best MA-10} & \textbf{IFO} & \textbf{Czas [s]} \\
+    \midrule
+    \texttt{Adam} & $208{,}7 \pm 18{,}1$ & $182{,}9 \pm 10{,}4$ & $253{,}8 \pm 48{,}3$ & $232\,064$ & $11{,}17 \pm 0{,}33$ \\
+    \texttt{RMSProp} & $198{,}0 \pm 20{,}4$ & $215{,}1 \pm 16{,}2$ & $264{,}3 \pm 51{,}2$ & $232\,064$ & $\mathbf{10{,}32 \pm 0{,}23}$ \\
+    \texttt{SCG-Adam} & $225{,}0 \pm 24{,}3$ & $234{,}2 \pm 25{,}6$ & $274{,}5 \pm 44{,}4$ & $232\,064$ & $11{,}52 \pm 0{,}19$ \\
+    \texttt{mL-BFGS} & $1019{,}3 \pm 101{,}7$ & $52{,}2 \pm 3{,}0$ & $62{,}5 \pm 6{,}1$ & $232\,064$ & $12{,}04 \pm 0{,}47$ \\
+    \texttt{PoNoS} & $210{,}7 \pm 9{,}3$ & $186{,}1 \pm 59{,}5$ & $326{,}1 \pm 69{,}4$ & $232\,064$ & $12{,}54 \pm 0{,}15$ \\
+    \texttt{ArmijoSLS} & $238{,}7 \pm 10{,}7$ & $\mathbf{325{,}2 \pm 30{,}5}$ & $\mathbf{391{,}5 \pm 29{,}7}$ & $232\,064$ & $12{,}16 \pm 0{,}17$ \\
+    \texttt{MBCG-DP (FR)} & $291{,}3 \pm 24{,}9$ & $97{,}6 \pm 31{,}4$ & $194{,}5 \pm 10{,}3$ & $232\,032$ & $16{,}90 \pm 1{,}99$ \\
+    \texttt{Multi-Batch L-BFGS} & $379{,}7 \pm 156{,}3$ & $139{,}4 \pm 115{,}1$ & $219{,}0 \pm 98{,}5$ & $232\,064$ & $17{,}44 \pm 0{,}27$ \\
+    \texttt{DLmLBFGS} & $289{,}0 \pm 19{,}0$ & $240{,}5 \pm 7{,}2$ & $300{,}7 \pm 10{,}7$ & $464\,128$ & $20{,}63 \pm 0{,}94$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki on-policy A2C (GAE) na środowisku \texttt{CartPole-v1} (15\,000 kroków, 3 seedy, $\text{średnia} \pm \text{odch.\ std.}$).}
+  \label{tab:rl_cartpole_a2c}
+  \scriptsize
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Epizody} & \textbf{Końcowy zwrot} & \textbf{Best MA-10} & \textbf{IFO} & \textbf{Czas [s]} \\
+    \midrule
+    \texttt{Adam} & $480{,}3 \pm 40{,}0$ & $57{,}1 \pm 6{,}6$ & $108{,}8 \pm 6{,}6$ & $15\,000$ & $8{,}15 \pm 0{,}20$ \\
+    \texttt{RMSProp} & $313{,}3 \pm 13{,}7$ & $\mathbf{57{,}5 \pm 28{,}1}$ & $\mathbf{145{,}1 \pm 12{,}1}$ & $15\,000$ & $\mathbf{8{,}12 \pm 0{,}04}$ \\
+    \texttt{SCG-Adam} & $462{,}0 \pm 26{,}7$ & $55{,}1 \pm 20{,}3$ & $106{,}2 \pm 4{,}1$ & $15\,000$ & $8{,}34 \pm 0{,}21$ \\
+    \texttt{mL-BFGS} & $647{,}0 \pm 15{,}7$ & $25{,}3 \pm 3{,}6$ & $37{,}6 \pm 3{,}1$ & $15\,000$ & $8{,}69 \pm 0{,}40$ \\
+    \texttt{PoNoS} (\texttt{use\_polyak=False}) & $601{,}0 \pm 5{,}0$ & $27{,}4 \pm 6{,}6$ & $40{,}3 \pm 3{,}6$ & $15\,000$ & $8{,}81 \pm 0{,}35$ \\
+    \texttt{ArmijoSLS} & $601{,}0 \pm 5{,}0$ & $27{,}4 \pm 6{,}6$ & $40{,}3 \pm 3{,}6$ & $15\,000$ & $8{,}62 \pm 0{,}20$ \\
+    \texttt{DLmLBFGS} & $637{,}0 \pm 105{,}5$ & $30{,}3 \pm 22{,}9$ & $62{,}7 \pm 20{,}6$ & $30\,000$ & $10{,}19 \pm 0{,}28$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_rl_cartpole_dqn.pdf}
+  \caption{Krzywe zwrotu epizodu (MA-10) dla algorytmu Double DQN na \texttt{CartPole-v1} na osiach kroków środowiska, IFO i czasu zegarowego.}
+  \label{fig:rl_cartpole_dqn}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_rl_cartpole_a2c.pdf}
+  \caption{Krzywe zwrotu epizodu (MA-10) dla algorytmu on-policy A2C (GAE) na \texttt{CartPole-v1} -- wyraźna przewaga metod adaptacyjnych pierwszego rzędu nad SLS i L-BFGS.}
+  \label{fig:rl_cartpole_a2c}
+\end{figure}
+
+Zestawienie Tabel~\ref{tab:rl_cartpole_dqn} i~\ref{tab:rl_cartpole_a2c} stanowi jedno z najważniejszych odkryć empirycznych pracy (odpowiedź na PB4 i potwierdzenie H4):
+\begin{itemize}[leftmargin=0.8cm]
+  \item \textbf{W off-policy Double DQN metody z przeszukiwaniem w kierunku i L-BFGS mogą przewyższać standardy RL:} przy zamrożeniu celów TD i resecie stanu przy synchronizacji sieci docelowej monotoniczny \texttt{ArmijoSLS} zdominował ranking (\texttt{last} $= 325{,}2 \pm 30{,}5$, \texttt{best\_ma10} $= 391{,}5 \pm 29{,}7$ w $12{,}16$~s), a \texttt{DLmLBFGS} ($240{,}5 \pm 7{,}2$, niska wariancja!) i \texttt{SCG-Adam} ($234{,}2 \pm 25{,}6$) także wyraźnie wyprzedziły \texttt{Adam} ($182{,}9$) i \texttt{RMSProp} ($215{,}1$). \texttt{PoNoS} osiągnął wysokie szczyty ($326{,}1$, do $398{,}8$), lecz z większym rozrzutem, a \texttt{Multi-Batch L-BFGS} wykazał typową dla ostrożnego pomijania krzywizny wysoką wariancję między ziarnami ($139{,}4 \pm 115{,}1$).
+  \item \textbf{W on-policy A2C wyłącznie metody adaptacyjne pierwszego rzędu uczą się stabilnie:} \texttt{RMSProp} (\texttt{best\_ma10} $= 145{,}1$), \texttt{Adam} ($108{,}8$) oraz \texttt{SCG-Adam} ($106{,}2$) konsekwentnie poprawiają politykę, podczas gdy \texttt{PoNoS}, \texttt{ArmijoSLS}, \texttt{mL-BFGS} i \texttt{DLmLBFGS} zatrzymują się w przedziale $25\text{--}63$ pkt. Przyczyną jest sama natura celu A2C~\eqref{eq:a2c_loss}: minimalizacja euklidesowego warunku Armijo na pojedynczym $32$-krokowym rolloucie nie kontroluje dywergencji KL między politykami, przez co potwierdza w praktyce konieczność stosowania ograniczeń w przestrzeni dystrybucji polityki (jak w \texttt{TRPO} \cite{schulman2015trpo}) lub kontroli zmian funkcjonalnych (jak w \emph{Intentional Policy Gradient} \cite{sharifnassab2026intentional}).
+\end{itemize}
+
+\subsection{\texttt{MountainCar-v0} oraz \texttt{LunarLander-v3} (Double DQN)}
+\label{subsec:exp_mountain_lunar}
+
+W celu sprawdzenia zachowania optymalizatorów w trudniejszych zadaniach sterowania przebadano $7$ metod w Double DQN na \texttt{MountainCar-v0} ($20\,000$ kroków, wspomaganie energią mechaniczną podczas treningu, logowanie czystego zwrotu z przedziału $[-200, 0]$) oraz \texttt{LunarLander-v3} ($25\,000$ kroków, fizyka Box2D). Wyniki zestawiają Tabele~\ref{tab:rl_mountaincar}--\ref{tab:rl_lunarlander} oraz Rysunki~\ref{fig:rl_mountaincar}--\ref{fig:rl_lunarlander}.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki Double DQN na środowisku \texttt{MountainCar-v0} (20\,000 kroków, 3 seedy, $\text{średnia} \pm \text{odch.\ std.}$).}
+  \label{tab:rl_mountaincar}
+  \scriptsize
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Epizody} & \textbf{Końcowy zwrot} & \textbf{Best MA-10} & \textbf{IFO} & \textbf{Czas [s]} \\
+    \midrule
+    \texttt{Adam} & $100{,}3 \pm 0{,}6$ & $\mathbf{-196{,}3 \pm 4{,}3}$ & $-188{,}2 \pm 2{,}4$ & $312\,064$ & $15{,}39 \pm 0{,}34$ \\
+    \texttt{RMSProp} & $100{,}0 \pm 0{,}0$ & $-200{,}0 \pm 0{,}0$ & $-199{,}9 \pm 0{,}2$ & $312\,064$ & $\mathbf{14{,}43 \pm 0{,}18}$ \\
+    \texttt{SCG-Adam} & $100{,}7 \pm 1{,}2$ & $-196{,}5 \pm 5{,}0$ & $-192{,}8 \pm 7{,}1$ & $312\,064$ & $15{,}70 \pm 0{,}05$ \\
+    \texttt{mL-BFGS} & $100{,}0 \pm 0{,}0$ & $-200{,}0 \pm 0{,}0$ & $-200{,}0 \pm 0{,}0$ & $312\,064$ & $16{,}17 \pm 0{,}18$ \\
+    \texttt{PoNoS} & $100{,}0 \pm 0{,}0$ & $-200{,}0 \pm 0{,}0$ & $-200{,}0 \pm 0{,}0$ & $312\,064$ & $17{,}25 \pm 0{,}10$ \\
+    \texttt{MBCG-DP (FR)} & $101{,}0 \pm 1{,}0$ & $-198{,}0 \pm 3{,}3$ & $\mathbf{-183{,}4 \pm 14{,}4}$ & $312\,032$ & $21{,}57 \pm 0{,}43$ \\
+    \texttt{DLmLBFGS} & $100{,}0 \pm 0{,}0$ & $-200{,}0 \pm 0{,}1$ & $-199{,}9 \pm 0{,}2$ & $624\,128$ & $27{,}28 \pm 1{,}54$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{table}[htbp]
+  \centering
+  \caption{Wyniki Double DQN na środowisku \texttt{LunarLander-v3} (25\,000 kroków, 3 seedy, $\text{średnia} \pm \text{odch.\ std.}$).}
+  \label{tab:rl_lunarlander}
+  \scriptsize
+  \begin{tabular}{@{}lccccc@{}}
+    \toprule
+    \textbf{Optymalizator} & \textbf{Epizody} & \textbf{Końcowy zwrot} & \textbf{Best MA-10} & \textbf{IFO} & \textbf{Czas [s]} \\
+    \midrule
+    \texttt{Adam} & $76{,}7 \pm 3{,}8$ & $-98{,}0 \pm 5{,}2$ & $-66{,}1 \pm 24{,}1$ & $392\,064$ & $20{,}54 \pm 0{,}37$ \\
+    \texttt{RMSProp} & $71{,}7 \pm 7{,}6$ & $-107{,}5 \pm 2{,}4$ & $-61{,}7 \pm 31{,}6$ & $392\,064$ & $\mathbf{19{,}57 \pm 0{,}45}$ \\
+    \texttt{SCG-Adam} & $75{,}3 \pm 1{,}2$ & $-88{,}9 \pm 35{,}3$ & $-28{,}1 \pm 56{,}2$ & $392\,064$ & $21{,}75 \pm 0{,}46$ \\
+    \texttt{mL-BFGS} & $97{,}0 \pm 15{,}7$ & $-274{,}9 \pm 108{,}7$ & $-75{,}3 \pm 5{,}7$ & $392\,064$ & $22{,}80 \pm 0{,}10$ \\
+    \texttt{PoNoS} & $82{,}7 \pm 4{,}7$ & $-103{,}1 \pm 3{,}0$ & $-50{,}7 \pm 24{,}9$ & $392\,064$ & $22{,}99 \pm 0{,}23$ \\
+    \texttt{MBCG-DP (FR)} & $122{,}3 \pm 13{,}1$ & $\mathbf{-78{,}8 \pm 11{,}5}$ & $\mathbf{+0{,}3 \pm 26{,}8}$ & $392\,032$ & $28{,}69 \pm 0{,}23$ \\
+    \texttt{DLmLBFGS} & $76{,}0 \pm 2{,}0$ & $-102{,}8 \pm 15{,}9$ & $-38{,}5 \pm 43{,}9$ & $784\,128$ & $35{,}00 \pm 0{,}36$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_rl_mountaincar_dqn.pdf}
+  \caption{Krzywe uczenia Double DQN na \texttt{MountainCar-v0} (20\,000 kroków, 3 seedy).}
+  \label{fig:rl_mountaincar}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{ch5_rl_lunarlander_dqn.pdf}
+  \caption{Krzywe uczenia Double DQN na \texttt{LunarLander-v3} (25\,000 kroków, 3 seedy) -- wyraźna przewaga \texttt{MBCG-DP} i \texttt{SCG-Adam} nad bazowym \texttt{Adam}.}
+  \label{fig:rl_lunarlander}
+\end{figure}
+
+Na obu trudniejszych środowiskach bardzo dobrze wypadły metody gradientów sprzężonych:
+\begin{itemize}[leftmargin=0.8cm]
+  \item Na \texttt{MountainCar-v0} wyłącznie \texttt{MBCG-DP} (szczyty MA-10 równe $-175{,}0$ i $-175{,}2$ na dwóch ziarnach, średnio $-183{,}4$), \texttt{Adam} ($-188{,}2$) oraz \texttt{SCG-Adam} ($-192{,}8$) przekroczyły próg skutecznego wjazdu na szczyt w krótkim $20$-tysięcznym budżecie kroków.
+  \item Na \texttt{LunarLander-v3} liderem okazał się \texttt{MBCG-DP} (końcowe $-78{,}8 \pm 11{,}5$, średni szczyt MA-10 równy $+0{,}3 \pm 26{,}8$, maksymalnie $+29{,}1$), a na drugim miejscu uplasował się lekki \texttt{SCG-Adam} (końcowe $-88{,}9$, szczyt aż $+34{,}4$ na jednym ziarnie przy czasie niemal identycznym z \texttt{Adam}: $21{,}75$~s vs $20{,}54$~s). Zarówno \texttt{DLmLBFGS} (szczyt $-38{,}5$, maks.\ $+11{,}7$), jak i \texttt{PoNoS} (szczyt $-50{,}7$) wyprzedziły pod względem najlepszej polityki \texttt{Adam} ($-66{,}1$) i \texttt{RMSProp} ($-61{,}7$). Natomiast \texttt{mL-BFGS} uległ późnej degradacji polityki ($-274{,}9$), co potwierdza, że wygładzanie EMA z wysokim $\beta = 0{,}99$ nie nadąża za niestacjonarnymi przeskokami celów Bellmana w DQN.
+\end{itemize}
+
+% ============================================================================
+\section{Test skalowalności w głębokim RL -- gry Atari (\texttt{NatureCNN})}
+\label{sec:exp_rl_atari}
+
+Ostatni etap badań stanowi weryfikacja skalowalności w środowiskach obrazowych Atari (\texttt{ALE/Pong-v5} oraz opcjonalnie \texttt{ALE/Breakout-v5}) z architekturą \texttt{NatureCNN} ($4\times 84\times 84$, bez \texttt{BatchNorm}, bufor \texttt{uint8} o pojemności $10^5$ przejść, Double DQN z zamrożeniem celów TD).
+
+Na maszynie CPU zweryfikowano techniczną poprawność pełnego potoku przetwarzania obrazów, buforowania i kroków optymalizatorów w teście \texttt{rl\_atari\_smoke} ($400$ kroków środowiska, \texttt{learning\_starts=200}, $b=16$) dla czterech reprezentatywnych rodzin: \texttt{Adam} ($5{,}84$~s), \texttt{SCG-Adam} ($5{,}88$~s), \texttt{mL-BFGS} ($3{,}00$~s) oraz \texttt{PoNoS} ($5{,}09$~s) — wszystkie przebiegi zakończyły się bez błędów numerycznych przy identycznym koszcie $\text{IFO} = 816$.
+
+\begin{todoGPUbox}[Sekcja przygotowana na wyniki GPU (Google Colab) -- Atari \texttt{ALE/Pong-v5} i \texttt{ALE/Breakout-v5}]
+Pełne przebiegi $400\,000$ kroków środowiska dla sześciu metod (\texttt{Adam}, \texttt{RMSProp}, \texttt{SCG-Adam}, \texttt{mL-BFGS}, \texttt{PoNoS}, \texttt{Multi-Batch L-BFGS}) skonfigurowane w Komórkach~5 i~6 notatnika \texttt{notebooks/run\_on\_gpu\_colab.ipynb} zostaną wpisane do poniższej Tabeli~\ref{tab:rl_atari_placeholder} wraz z wykresami \texttt{ch5\_rl\_atari\_pong\_dqn.pdf} i \texttt{ch5\_rl\_atari\_breakout\_dqn.pdf} po zakończeniu sesji GPU.
+\end{todoGPUbox}
+
+\begin{table}[htbp]
+  \centering
+  \caption{[DO UZUPEŁNIENIA Z GPU] Wyniki Double DQN (\texttt{NatureCNN}) na grach Atari \texttt{ALE/Pong-v5} oraz \texttt{ALE/Breakout-v5} ($400\,000$ kroków).}
+  \label{tab:rl_atari_placeholder}
+  \scriptsize
+  \begin{tabular}{@{}lp{3.9cm}ccccc@{}}
+    \toprule
+    \textbf{Środowisko} & \textbf{Optymalizatory} & \textbf{Epizody} & \textbf{Końc.\ zwrot} & \textbf{Best MA-10} & \textbf{IFO} & \textbf{Czas GPU [s]} \\
+    \midrule
+    \texttt{ALE/Pong-v5} & \texttt{Adam}, \texttt{RMSProp}, \texttt{SCG-Adam}, \texttt{mL-BFGS}, \texttt{PoNoS}, \texttt{MB-LBFGS} & \multicolumn{5}{c}{\textit{[Dane z \textup{\texttt{rl\_atari/summary.md}}]}} \\
+    \texttt{ALE/Breakout-v5} & \texttt{Adam}, \texttt{RMSProp}, \texttt{SCG-Adam}, \texttt{mL-BFGS}, \texttt{PoNoS}, \texttt{MB-LBFGS} & \multicolumn{5}{c}{\textit{[Dane z \textup{\texttt{rl\_atari\_breakout/summary.md}}]}} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+% ============================================================================
+\section{Dyskusja zbiorcza i rekomendacje praktyczne}
+\label{sec:dyskusja}
+
+Zgromadzone dotąd wyniki empiryczne (ponad $250$ przebiegów wieloziarnowych w 9 zestawach testowych CPU) pozwalają sformułować syntetyczną macierz rekomendacji wskazującą, kiedy zaawansowane metody optymalizacji realnie przewyższają klasyczne algorytmy \texttt{SGD+Momentum}, \texttt{Adam} i \texttt{RMSProp}, a kiedy ponoszą porażkę:
+
+\begin{table}[htbp]
+  \centering
+  \caption{Syntetyczne rekomendacje wyboru optymalizatora na podstawie przeprowadzonych badań empirycznych.}
+  \label{tab:rekomendacje}
+  \scriptsize
+  \begin{tabular}{@{}p{3.4cm}p{3.6cm}p{3.6cm}p{4.0cm}@{}}
+    \toprule
+    \textbf{Klasa problemu} & \textbf{Rekomendowane metody} & \textbf{Metody niezalecane} & \textbf{Uzasadnienie empiryczne} \\
+    \midrule
+    Klasyfikacja MLP z brakiem budżetu na strojenie \texttt{lr} & \texttt{PoNoS}, \texttt{ArmijoSLS}, \texttt{MBCG-DP} & Nastrojony „w ciemno” \texttt{SGD} / \texttt{Adam} & Pełna odporność na \texttt{lr} do $5{,}0$; na MNIST wyższa dokładność niż \texttt{Adam} przy koszcie $1{,}2\text{--}1{,}3\times$ (\texttt{PoNoS}/\texttt{SLS}). \\
+    Regresja z nieusuwalnym szumem ($f^\star > 0$) & \texttt{ArmijoSLS}, \texttt{Adam}, \texttt{SCG-Adam} & \texttt{PoNoS} ($f^\star=0$), \texttt{MBCG-DP} ($f^\star=0$) & Monotoniczny \texttt{ArmijoSLS} wygrał na California Housing ($0{,}2548$ vs $0{,}2591$ \texttt{Adam}); krok Polaka/SPS oscyluje bez znajomości $f^\star$. \\
+    Zadania wymagające selekcji cech / rzadkości wag ($L_1$) & \texttt{Prox-DLmLBFGS} (na gładkich aktywacjach \texttt{Swish}) & Metody z niegładkim \texttt{ReLU} & FISTA zwiększa rzadkość wag $33\times$ (MNIST) i do $15{,}5\%$ (Housing) przy śladowej utracie jakości; kosztem jest wysoki narzut CPU. \\
+    Off-policy Deep RL (Double DQN z zamrożeniem TD i resetem) & \texttt{ArmijoSLS}, \texttt{MBCG-DP}, \texttt{SCG-Adam}, \texttt{DLmLBFGS} & \texttt{mL-BFGS} (wysokie $\beta$ EMA) & \texttt{ArmijoSLS} zwyciężył na CartPole ($325$ pkt), a \texttt{MBCG-DP} i \texttt{SCG-Adam} na LunarLanderze i MountainCarze. \\
+    On-policy Deep RL (A2C, krótkie rollouty, wysoka wariancja) & \texttt{RMSProp}, \texttt{Adam}, \texttt{SCG-Adam} & \texttt{ArmijoSLS}, \texttt{PoNoS}, \texttt{DLmLBFGS}, \texttt{mL-BFGS} & Brak dolnego ograniczenia straty polityki i szum rolloutów uniemożliwiają skuteczne euklidesowe SLS; przewaga metod diagonalnych. \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Powyższe zestawienie zostanie dodatkowo zweryfikowane i rozszerzone o wnioski z architektur splotowych (\texttt{SmallCNN}, \texttt{NatureCNN}) po włączeniu kompletu wyników z Google Colab GPU.
